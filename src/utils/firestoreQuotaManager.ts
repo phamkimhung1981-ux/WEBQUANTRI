@@ -1,15 +1,68 @@
 /**
  * Centralized Firestore Quota Circuit Breaker, Exponential Backoff,
- * Sync Timestamp Tracker, and TTL Request Cache with In-Flight Deduplication.
+ * Sync Timestamp Tracker, TTL Request Cache with In-Flight Deduplication,
+ * and Persistent Daily/Session Quota Usage Monitor.
  *
  * Designed to eliminate redundant Firestore reads across module switches,
  * prevent infinite retry storms on `resource-exhausted`, preserve active user
- * sessions cleanly, and never escalate privileges.
+ * sessions cleanly, monitor read/write/error metrics, warn before approaching
+ * daily Spark limits, and never escalate privileges.
  */
 
 const LAST_SYNCED_STORAGE_KEY = 'thpt_sl_firestore_last_synced_at_v1';
+const USAGE_STORAGE_PREFIX = 'thpt_sl_firestore_usage_v1_';
 const QUOTA_BACKOFF_SCHEDULE_MS = [30_000, 60_000, 120_000, 300_000]; // 30s -> 1m -> 2m -> 5m
 const MAX_AUTO_RETRIES = 3;
+
+// Firebase Spark Free Tier daily limits (project-wide)
+export const FIRESTORE_DAILY_READ_QUOTA = 50_000;
+export const FIRESTORE_DAILY_WRITE_QUOTA = 20_000;
+
+// Early warning thresholds per browser client (since ~50 teachers share 50,000 reads/day)
+export const CLIENT_DAILY_READ_WARNING_THRESHOLD = 4_000;
+export const CLIENT_DAILY_READ_CRITICAL_THRESHOLD = 10_000;
+export const CLIENT_DAILY_WRITE_WARNING_THRESHOLD = 1_500;
+export const CLIENT_DAILY_WRITE_CRITICAL_THRESHOLD = 4_000;
+
+export type FirestoreUsageWarningLevel = 'normal' | 'warning' | 'critical' | 'exceeded';
+
+export interface ModuleUsageStat {
+  module: string;
+  reads: number;
+  writes: number;
+  cacheHits: number;
+  errors: number;
+  lastAt: number;
+}
+
+export interface FirestoreErrorEntry {
+  timestamp: number;
+  context: string;
+  code: string;
+  message: string;
+  isQuota: boolean;
+}
+
+export interface FirestoreUsageMetrics {
+  dateKey: string;
+  sessionReads: number;
+  sessionWrites: number;
+  sessionCacheHits: number;
+  dailyReads: number;
+  dailyWrites: number;
+  dailyCacheHits: number;
+  errorCount: number;
+  quotaErrorCount: number;
+  cacheHitRate: number;
+  dailyReadQuota: number;
+  dailyWriteQuota: number;
+  readUsagePercent: number;
+  writeUsagePercent: number;
+  warningLevel: FirestoreUsageWarningLevel;
+  warningReason: string | null;
+  byModule: Record<string, ModuleUsageStat>;
+  recentErrors: FirestoreErrorEntry[];
+}
 
 export interface FirestoreQuotaState {
   quotaExceeded: boolean;
@@ -24,6 +77,121 @@ export interface FirestoreQuotaState {
 }
 
 type QuotaListener = (state: FirestoreQuotaState) => void;
+type UsageListener = (metrics: FirestoreUsageMetrics) => void;
+
+function getTodayDateKey(): string {
+  const d = new Date();
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+export function normalizeUsageModuleKey(rawKey: string): string {
+  const k = String(rawKey || 'system').trim();
+  if (k.startsWith('appcol:')) return `Hệ thống (${k.slice(7)})`;
+  if (k.startsWith('homeroom:')) return `Công tác chủ nhiệm (${k.slice(9)})`;
+  if (k.startsWith('kpiEvidence')) return 'Minh chứng KPI';
+  if (k.startsWith('accounts') || k.includes('user_accounts') || k.includes('customPerm')) return 'Tài khoản & Phân quyền';
+  if (k.startsWith('youthDiscipline') || k.includes('youth_discipline')) return 'Đoàn TN - Nề nếp HS';
+  if (k.startsWith('youthDuty')) return 'Lịch trực Đoàn TN';
+  if (k.startsWith('schoolWork')) return 'Lịch công việc trường';
+  if (k.startsWith('deptSchedule')) return 'Lịch giao việc tổ CM';
+  if (k.startsWith('academic')) return 'Theo dõi học tập';
+  if (k.startsWith('classification')) return 'Xếp loại & Thi đua';
+  if (k.startsWith('office')) return 'Tổ Văn phòng';
+  if (k.startsWith('facility')) return 'Báo hỏng CSVC';
+  return k.split(':')[0] || 'Hệ thống';
+}
+
+interface PersistedDailyUsage {
+  dateKey: string;
+  dailyReads: number;
+  dailyWrites: number;
+  dailyCacheHits: number;
+  errorCount: number;
+  quotaErrorCount: number;
+  byModule: Record<string, ModuleUsageStat>;
+  recentErrors: FirestoreErrorEntry[];
+}
+
+function createEmptyDailyUsage(dateKey: string): PersistedDailyUsage {
+  return {
+    dateKey,
+    dailyReads: 0,
+    dailyWrites: 0,
+    dailyCacheHits: 0,
+    errorCount: 0,
+    quotaErrorCount: 0,
+    byModule: {},
+    recentErrors: [],
+  };
+}
+
+function loadPersistedDailyUsage(): PersistedDailyUsage {
+  const today = getTodayDateKey();
+  if (typeof window === 'undefined') return createEmptyDailyUsage(today);
+  try {
+    const raw = window.localStorage.getItem(`${USAGE_STORAGE_PREFIX}${today}`);
+    if (!raw) return createEmptyDailyUsage(today);
+    const parsed = JSON.parse(raw) as Partial<PersistedDailyUsage>;
+    if (parsed.dateKey !== today) return createEmptyDailyUsage(today);
+    return {
+      dateKey: today,
+      dailyReads: Number(parsed.dailyReads) || 0,
+      dailyWrites: Number(parsed.dailyWrites) || 0,
+      dailyCacheHits: Number(parsed.dailyCacheHits) || 0,
+      errorCount: Number(parsed.errorCount) || 0,
+      quotaErrorCount: Number(parsed.quotaErrorCount) || 0,
+      byModule: parsed.byModule && typeof parsed.byModule === 'object' ? parsed.byModule : {},
+      recentErrors: Array.isArray(parsed.recentErrors) ? parsed.recentErrors.slice(0, 20) : [],
+    };
+  } catch {
+    return createEmptyDailyUsage(today);
+  }
+}
+
+let dailyUsage: PersistedDailyUsage = loadPersistedDailyUsage();
+let sessionReads = 0;
+let sessionWrites = 0;
+let sessionCacheHits = 0;
+let lastPersistAt = 0;
+let pendingPersistTimer: ReturnType<typeof setTimeout> | null = null;
+
+function ensureDailyUsageDateCurrent(): void {
+  const today = getTodayDateKey();
+  if (dailyUsage.dateKey !== today) {
+    dailyUsage = createEmptyDailyUsage(today);
+  }
+}
+
+function persistDailyUsageNow(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      `${USAGE_STORAGE_PREFIX}${dailyUsage.dateKey}`,
+      JSON.stringify(dailyUsage)
+    );
+    lastPersistAt = Date.now();
+  } catch {
+    // ignore storage quota issues
+  }
+}
+
+function schedulePersistDailyUsage(): void {
+  if (typeof window === 'undefined') return;
+  const now = Date.now();
+  if (now - lastPersistAt >= 1500) {
+    persistDailyUsageNow();
+    return;
+  }
+  if (!pendingPersistTimer) {
+    pendingPersistTimer = setTimeout(() => {
+      pendingPersistTimer = null;
+      persistDailyUsageNow();
+    }, 1500);
+  }
+}
 
 function loadStoredLastSyncedAt(): number | null {
   if (typeof window === 'undefined') return null;
@@ -62,6 +230,71 @@ let state: FirestoreQuotaState = {
 };
 
 const listeners = new Set<QuotaListener>();
+const usageListeners = new Set<UsageListener>();
+
+function computeUsageMetrics(): FirestoreUsageMetrics {
+  ensureDailyUsageDateCurrent();
+  const totalRequests = dailyUsage.dailyReads + dailyUsage.dailyCacheHits;
+  const cacheHitRate =
+    totalRequests > 0 ? Math.round((dailyUsage.dailyCacheHits / totalRequests) * 1000) / 10 : 100;
+  const readUsagePercent =
+    Math.min(100, Math.round((dailyUsage.dailyReads / FIRESTORE_DAILY_READ_QUOTA) * 1000) / 10);
+  const writeUsagePercent =
+    Math.min(100, Math.round((dailyUsage.dailyWrites / FIRESTORE_DAILY_WRITE_QUOTA) * 1000) / 10);
+
+  let warningLevel: FirestoreUsageWarningLevel = 'normal';
+  let warningReason: string | null = null;
+
+  if (state.quotaExceeded) {
+    warningLevel = 'exceeded';
+    warningReason = 'Máy chủ Firestore đã đạt hạn mức miễn phí trong ngày (resource-exhausted).';
+  } else if (
+    dailyUsage.dailyReads >= CLIENT_DAILY_READ_CRITICAL_THRESHOLD ||
+    dailyUsage.dailyWrites >= CLIENT_DAILY_WRITE_CRITICAL_THRESHOLD
+  ) {
+    warningLevel = 'critical';
+    warningReason = `Thiết bị này đã sử dụng ${dailyUsage.dailyReads.toLocaleString('vi-VN')} lượt đọc / ${dailyUsage.dailyWrites.toLocaleString('vi-VN')} lượt ghi hôm nay — nguy cơ sớm chạm hạn mức chung 50.000 lượt đọc/ngày.`;
+  } else if (
+    dailyUsage.dailyReads >= CLIENT_DAILY_READ_WARNING_THRESHOLD ||
+    dailyUsage.dailyWrites >= CLIENT_DAILY_WRITE_WARNING_THRESHOLD
+  ) {
+    warningLevel = 'warning';
+    warningReason = `Lưu lượng truy cập cơ sở dữ liệu hôm nay đang tăng cao (${dailyUsage.dailyReads.toLocaleString('vi-VN')} lượt đọc, ${dailyUsage.dailyWrites.toLocaleString('vi-VN')} lượt ghi).`;
+  }
+
+  return {
+    dateKey: dailyUsage.dateKey,
+    sessionReads,
+    sessionWrites,
+    sessionCacheHits,
+    dailyReads: dailyUsage.dailyReads,
+    dailyWrites: dailyUsage.dailyWrites,
+    dailyCacheHits: dailyUsage.dailyCacheHits,
+    errorCount: dailyUsage.errorCount,
+    quotaErrorCount: dailyUsage.quotaErrorCount,
+    cacheHitRate,
+    dailyReadQuota: FIRESTORE_DAILY_READ_QUOTA,
+    dailyWriteQuota: FIRESTORE_DAILY_WRITE_QUOTA,
+    readUsagePercent,
+    writeUsagePercent,
+    warningLevel,
+    warningReason,
+    byModule: { ...dailyUsage.byModule },
+    recentErrors: [...dailyUsage.recentErrors],
+  };
+}
+
+function emitUsage(): void {
+  if (usageListeners.size === 0) return;
+  const snapshot = computeUsageMetrics();
+  usageListeners.forEach((listener) => {
+    try {
+      listener(snapshot);
+    } catch {
+      // isolate subscriber errors
+    }
+  });
+}
 
 function emitState(): void {
   const snapshot: FirestoreQuotaState = { ...state };
@@ -72,6 +305,87 @@ function emitState(): void {
       // isolate subscriber errors
     }
   });
+  emitUsage();
+}
+
+function touchModuleStat(moduleName: string): ModuleUsageStat {
+  ensureDailyUsageDateCurrent();
+  const existing = dailyUsage.byModule[moduleName];
+  if (existing) {
+    existing.lastAt = Date.now();
+    return existing;
+  }
+  const created: ModuleUsageStat = {
+    module: moduleName,
+    reads: 0,
+    writes: 0,
+    cacheHits: 0,
+    errors: 0,
+    lastAt: Date.now(),
+  };
+  dailyUsage.byModule[moduleName] = created;
+  return created;
+}
+
+export function recordFirestoreRead(moduleOrKey: string, docCount = 1): void {
+  const count = Math.max(1, Math.floor(Number(docCount) || 1));
+  ensureDailyUsageDateCurrent();
+  sessionReads += count;
+  dailyUsage.dailyReads += count;
+  const stat = touchModuleStat(normalizeUsageModuleKey(moduleOrKey));
+  stat.reads += count;
+  schedulePersistDailyUsage();
+  emitUsage();
+}
+
+export function recordFirestoreWrite(moduleOrKey: string, opCount = 1): void {
+  const count = Math.max(1, Math.floor(Number(opCount) || 1));
+  ensureDailyUsageDateCurrent();
+  sessionWrites += count;
+  dailyUsage.dailyWrites += count;
+  const stat = touchModuleStat(normalizeUsageModuleKey(moduleOrKey));
+  stat.writes += count;
+  schedulePersistDailyUsage();
+  emitUsage();
+}
+
+export function recordFirestoreCacheHit(moduleOrKey: string): void {
+  ensureDailyUsageDateCurrent();
+  sessionCacheHits += 1;
+  dailyUsage.dailyCacheHits += 1;
+  const stat = touchModuleStat(normalizeUsageModuleKey(moduleOrKey));
+  stat.cacheHits += 1;
+  schedulePersistDailyUsage();
+  emitUsage();
+}
+
+export function getFirestoreUsageMetrics(): FirestoreUsageMetrics {
+  return computeUsageMetrics();
+}
+
+export function subscribeFirestoreUsage(listener: UsageListener): () => void {
+  usageListeners.add(listener);
+  listener(computeUsageMetrics());
+  return () => {
+    usageListeners.delete(listener);
+  };
+}
+
+export function resetSessionUsageMetrics(): void {
+  sessionReads = 0;
+  sessionWrites = 0;
+  sessionCacheHits = 0;
+  emitUsage();
+}
+
+export function resetDailyUsageMetrics(): void {
+  const today = getTodayDateKey();
+  dailyUsage = createEmptyDailyUsage(today);
+  sessionReads = 0;
+  sessionWrites = 0;
+  sessionCacheHits = 0;
+  persistDailyUsageNow();
+  emitUsage();
 }
 
 export function getQuotaManagerState(): FirestoreQuotaState {
@@ -120,15 +434,44 @@ export function isNetworkUnavailableError(err: unknown): boolean {
 }
 
 /**
- * Records a Firestore error. When `resource-exhausted` is detected, activates
- * the circuit breaker with exponential backoff so background listeners and
- * module navigation stop hammering Firestore.
+ * Records a Firestore error in the usage monitor. When `resource-exhausted` is
+ * detected, activates the circuit breaker with exponential backoff so background
+ * listeners and module navigation stop hammering Firestore.
  */
 export function reportFirestoreError(err: unknown, context?: string): boolean {
   const isQuota = isQuotaExceededError(err);
-  if (!isQuota) return false;
-
   const now = Date.now();
+  const rawCode = String((err as { code?: unknown })?.code || (isQuota ? 'resource-exhausted' : 'unknown'));
+  const rawMsg =
+    (err as { message?: string })?.message ||
+    (typeof err === 'string' ? err : isQuota ? 'Firestore Quota Exceeded' : 'Firestore Error');
+
+  // Always track access errors in the quota/usage monitor
+  ensureDailyUsageDateCurrent();
+  dailyUsage.errorCount += 1;
+  if (isQuota) {
+    dailyUsage.quotaErrorCount += 1;
+  }
+  const modKey = normalizeUsageModuleKey(context || 'system');
+  const stat = touchModuleStat(modKey);
+  stat.errors += 1;
+  dailyUsage.recentErrors = [
+    {
+      timestamp: now,
+      context: context || 'system',
+      code: rawCode,
+      message: String(rawMsg).slice(0, 220),
+      isQuota,
+    },
+    ...dailyUsage.recentErrors,
+  ].slice(0, 20);
+  schedulePersistDailyUsage();
+
+  if (!isQuota) {
+    emitUsage();
+    return false;
+  }
+
   const nextCount = Math.min(state.retryCount + 1, MAX_AUTO_RETRIES + 1);
   const backoffIdx = Math.min(nextCount - 1, QUOTA_BACKOFF_SCHEDULE_MS.length - 1);
   const backoffMs = QUOTA_BACKOFF_SCHEDULE_MS[backoffIdx];
@@ -136,10 +479,6 @@ export function reportFirestoreError(err: unknown, context?: string): boolean {
   // After MAX_AUTO_RETRIES, stop automatic retries entirely (nextRetryAt = null)
   // so only an explicit user click on "Thử đồng bộ lại" triggers a new attempt.
   const nextRetryAt = nextCount <= MAX_AUTO_RETRIES ? now + backoffMs : null;
-
-  const rawMsg =
-    (err as { message?: string })?.message ||
-    (typeof err === 'string' ? err : 'Firestore Quota Exceeded');
 
   state = {
     ...state,
@@ -238,6 +577,10 @@ export function resetQuotaManagerForTest(): void {
     isRetrying: false,
     epoch: 0,
   };
+  dailyUsage = createEmptyDailyUsage(getTodayDateKey());
+  sessionReads = 0;
+  sessionWrites = 0;
+  sessionCacheHits = 0;
   clearAllFirestoreCaches();
   emitState();
 }
@@ -264,6 +607,8 @@ export interface CachedFetchOptions<T> {
   fallback?: () => T;
   /** When true (default), return stale cached value instead of throwing on quota error. */
   staleOnQuota?: boolean;
+  /** Optional custom read doc count estimator for accurate quota telemetry. */
+  estimateReadCount?: (result: T) => number;
 }
 
 export function getCachedFirestoreValue<T>(cacheKey: string, allowStale = false): T | undefined {
@@ -298,11 +643,11 @@ export function clearAllFirestoreCaches(): void {
 
 /**
  * Fetches data from Firestore with:
- * 1. Fresh TTL cache hit -> 0 Firestore reads.
+ * 1. Fresh TTL cache hit -> 0 Firestore reads (tracked as cacheHit).
  * 2. In-flight promise deduplication -> concurrent callers share 1 Firestore read.
  * 3. Circuit breaker check -> avoids read storms during `resource-exhausted`,
  *    returning stale cache or fallback smoothly without breaking UI or session.
- * 4. Automatic success/error reporting to the centralized quota manager.
+ * 4. Automatic read count & success/error reporting to the centralized quota manager.
  */
 export async function cachedFirestoreFetch<T>(
   cacheKey: string,
@@ -316,12 +661,14 @@ export async function cachedFirestoreFetch<T>(
 
   // 1. Fresh cache hit
   if (!options?.force && existing && now - existing.fetchedAt < existing.ttlMs) {
+    recordFirestoreCacheHit(cacheKey);
     return existing.data as T;
   }
 
   // 2. Circuit breaker check (skip live fetch during quota backoff)
   if (!canAttemptFirestoreRead({ forceManual: options?.forceManual })) {
     if (existing && staleOnQuota) {
+      recordFirestoreCacheHit(cacheKey);
       return existing.data as T;
     }
     if (options?.fallback) {
@@ -335,6 +682,7 @@ export async function cachedFirestoreFetch<T>(
   // 3. In-flight deduplication
   const inflight = inFlightRequests.get(cacheKey);
   if (inflight) {
+    recordFirestoreCacheHit(cacheKey);
     return inflight as Promise<T>;
   }
 
@@ -346,6 +694,12 @@ export async function cachedFirestoreFetch<T>(
         fetchedAt: Date.now(),
         ttlMs,
       });
+      const estimatedDocs = options?.estimateReadCount
+        ? options.estimateReadCount(result)
+        : Array.isArray(result)
+          ? Math.max(1, result.length)
+          : 1;
+      recordFirestoreRead(cacheKey, estimatedDocs);
       reportFirestoreSuccess();
       return result;
     } catch (err) {
@@ -529,4 +883,3 @@ export function createCachedSubscriptionChannel<T>(options: {
     },
   };
 }
-

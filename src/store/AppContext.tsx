@@ -1,23 +1,11 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback, ReactNode } from 'react';
-import { Department, DisciplineRecord, DisciplineCriterion, Notification, Report, Task, Teacher, CalendarEvent, LeaveRecord, AttendanceRecord, KpiItem, KpiRecord, KpiGroup, KpiCategory, KpiMonthlySetting, GeneralKpi, WorkAssignment, EvaluationCategory, EvaluationCriterion, SchoolStats, KpiEvaluationForm, KpiEvaluationItem, SystemModule, User } from '../types';
+import { Department, DisciplineRecord, DisciplineCriterion, Notification, Task, Teacher, LeaveRecord, AttendanceRecord, KpiItem, KpiRecord, KpiGroup, KpiCategory, KpiMonthlySetting, GeneralKpi, WorkAssignment, EvaluationCategory, EvaluationCriterion, SchoolStats, KpiEvaluationForm, KpiEvaluationItem, SystemModule, User } from '../types';
 import { Student, ClassInfo } from '../types/homeroom';
 import { DEFAULT_SYSTEM_MODULES } from '../lib/moduleData';
-import { KpiStaffForm, KpiStaffPeriod, KpiStaffCriterion } from '../types/kpiStaff';
-import { DEFAULT_STAFF_CRITERIA } from '../lib/kpiStaffData';
-import {
-  fetchStaffFormsFromFirestore,
-  saveStaffFormsToCache,
-  saveStaffFormToFirestore,
-  loadStaffFormsFromCache,
-  ensureStaffPeriodsInFirestore,
-  loadStaffPeriodsFromCache,
-  saveStaffPeriodsToCache
-} from '../services/kpiStaffService';
 import { OFFICIAL_SCHOOL_TASKS_2026_2027 } from '../utils/sampleSchoolTasks';
 import { DEFAULT_TEACHERS } from '../data/defaultTeachersData';
 import { db } from '../lib/firebase';
 import { collection, doc, setDoc, deleteDoc, updateDoc, writeBatch, getDocs, getDoc, query, limit } from 'firebase/firestore';
-import { syncCanonicalVcDataToStorageAndFirestore } from '../services/kpiVcService';
 import { useAuth } from './AuthContext';
 import { safeLocalStorageSet } from '../utils/envUtils';
 import { idbCacheSet } from '../utils/indexedDbCache';
@@ -25,25 +13,22 @@ import {
   cachedFirestoreFetch,
   canAttemptFirestoreRead,
   invalidateFirestoreCache,
+  recordFirestoreWrite,
   reportFirestoreError,
   subscribeQuotaManager
 } from '../utils/firestoreQuotaManager';
 
 export type LazyAppCollectionKey =
   | 'workAssignments'
-  | 'reports'
   | 'tasks'
-  | 'calendarEvents'
   | 'leaveRecords'
-  | 'attendance'
-  | 'kpiStaff';
+  | 'attendance';
 
 interface AppState {
   teachers: Teacher[];
   departments: Department[];
   tasks: Task[];
   workAssignments: WorkAssignment[];
-  reports: Report[];
   disciplineRecords: DisciplineRecord[];
   disciplineCriteria: DisciplineCriterion[];
   generalKpis: GeneralKpi[];
@@ -56,16 +41,12 @@ interface AppState {
   evaluationCategories: EvaluationCategory[];
   evaluationCriteria: EvaluationCriterion[];
   notifications: Notification[];
-  calendarEvents: CalendarEvent[];
   leaveRecords: LeaveRecord[];
   attendanceRecords: AttendanceRecord[];
   students: Student[];
   classes: ClassInfo[];
   schoolStats: SchoolStats;
   modules: SystemModule[];
-  kpiStaffForms: KpiStaffForm[];
-  kpiStaffPeriods: KpiStaffPeriod[];
-  kpiStaffCriteria: KpiStaffCriterion[];
   loading: boolean;
   error: string | null;
 }
@@ -73,9 +54,6 @@ interface AppState {
 interface AppContextType extends AppState {
   clearError: () => void;
   ensureCollectionsLoaded: (keys: LazyAppCollectionKey[], options?: { force?: boolean }) => Promise<void>;
-  setKpiStaffForms: (forms: KpiStaffForm[], options?: { skipFirestoreSync?: boolean }) => void;
-  setKpiStaffPeriods: (periods: KpiStaffPeriod[]) => void;
-  setKpiStaffCriteria: (criteria: KpiStaffCriterion[]) => void;
   addModule: (module: SystemModule, currentUser?: User | null) => Promise<void>;
   updateModule: (id: string, data: Partial<SystemModule>, currentUser?: User | null) => Promise<void>;
   deleteModule: (id: string, currentUser?: User | null) => Promise<void>;
@@ -126,15 +104,9 @@ interface AppContextType extends AppState {
   deleteWorkAssignment: (id: string) => Promise<void>;
   importWorkAssignments: (assignments: WorkAssignment[]) => Promise<void>;
   seedOrResetSchoolTasks: () => Promise<void>;
-  addCalendarEvent: (event: CalendarEvent) => void;
-  updateCalendarEvent: (id: string, data: Partial<CalendarEvent>) => void;
-  deleteCalendarEvent: (id: string) => void;
   addNotification: (notification: Notification) => void;
   updateNotification: (id: string, data: Partial<Notification>) => void;
   deleteNotification: (id: string) => void;
-  addReport: (report: Report) => Promise<void>;
-  updateReport: (id: string, data: Partial<Report>) => Promise<void>;
-  deleteReport: (id: string) => Promise<void>;
   checkAndRepairKpiData: () => Promise<{ checkedGroups: number; checkedKpis: number; orphanedCount: number; repairedCount: number }>;
   updateSchoolStats: (stats: Partial<SchoolStats>) => Promise<void>;
 }
@@ -176,7 +148,8 @@ const handleDbError = (e: any) => {
   console.error("Firebase error:", e);
 };
 
-const APP_CORE_TTL_MS = 5 * 60 * 1000; // 5 minutes TTL for core collections
+const APP_CORE_TTL_MS = 10 * 60 * 1000; // 10 minutes TTL for core collections
+const APP_METADATA_TTL_MS = 15 * 60 * 1000; // 15 minutes TTL for static/semi-static metadata (departments, modules, classes, stats)
 const APP_LAZY_TTL_MS = 5 * 60 * 1000; // 5 minutes TTL for on-demand module collections
 
 
@@ -309,7 +282,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     departments: getCachedDepartments(),
     tasks: getLocalCollectionCache<Task[]>('tasks', []),
     workAssignments: getLocalCollectionCache<WorkAssignment[]>('workAssignments', []),
-    reports: getLocalCollectionCache<Report[]>('reports', []),
     disciplineRecords: getLocalCollectionCache<DisciplineRecord[]>('disciplineRecords', []),
     disciplineCriteria: getLocalCollectionCache<DisciplineCriterion[]>('disciplineCriteria', []),
     generalKpis: getLocalCollectionCache<GeneralKpi[]>('generalKpis', []),
@@ -322,7 +294,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     evaluationCategories: getLocalCollectionCache<EvaluationCategory[]>('evaluationCategories', defaultEvalCategories),
     evaluationCriteria: getLocalCollectionCache<EvaluationCriterion[]>('evaluationCriteria', defaultEvalCriteria),
     notifications: getLocalCollectionCache<Notification[]>('notifications', []),
-    calendarEvents: getLocalCollectionCache<CalendarEvent[]>('calendarEvents', []),
     leaveRecords: getLocalCollectionCache<LeaveRecord[]>('leaveRecords', []),
     attendanceRecords: getLocalCollectionCache<AttendanceRecord[]>('attendance', []),
     students: getLocalCollectionCache<Student[]>('students', []),
@@ -340,14 +311,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const stored = localStorage.getItem('app_system_modules');
         if (stored) {
           const parsed = JSON.parse(stored);
-          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            return parsed.filter((m: any) => m?.id !== 'kpi_cbql' && m?.id !== 'kpi_gvnv' && m?.id !== 'kpi_nv' && m?.id !== 'reports' && m?.id !== 'calendar');
+          }
         }
       } catch (e) {}
       return DEFAULT_SYSTEM_MODULES;
     })(),
-    kpiStaffForms: loadStaffFormsFromCache(),
-    kpiStaffPeriods: loadStaffPeriodsFromCache(),
-    kpiStaffCriteria: DEFAULT_STAFF_CRITERIA,
     loading: false,
     error: null,
   });
@@ -377,32 +347,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  // One-time safe background cache sync of canonical VC data (does not open Firestore listeners)
-  useEffect(() => {
-    if (!user?.id) return;
-    const vcSyncKey = 'thpt_sl_vc_cache_hydrated_v1';
-    try {
-      if (sessionStorage.getItem(vcSyncKey) === '1') return;
-      sessionStorage.setItem(vcSyncKey, '1');
-    } catch {
-      // ignore
-    }
-    syncCanonicalVcDataToStorageAndFirestore(false).catch(err => {
-      console.warn('Auto sync VC data notice:', err);
-    });
-  }, [user?.id]);
-
-  // Helper to fetch a collection with 5-minute TTL cache & quota circuit breaker protection
+  // Helper to fetch a collection with TTL cache & quota circuit breaker protection
   const fetchCollectionCached = useCallback(
     async <T,>(
       colName: string,
       stateKey: keyof AppState,
-      options?: { force?: boolean; forceManual?: boolean; maxDocs?: number; transform?: (items: any[]) => T; fallback: () => T }
+      options?: { force?: boolean; forceManual?: boolean; maxDocs?: number; ttlMs?: number; transform?: (items: any[]) => T; fallback: () => T }
     ): Promise<T> => {
       const cacheKey = `appcol:${colName}`;
       return cachedFirestoreFetch<T>(
         cacheKey,
-        APP_CORE_TTL_MS,
+        options?.ttlMs ?? APP_CORE_TTL_MS,
         async () => {
           const ref = options?.maxDocs
             ? query(collection(db, colName), limit(options.maxDocs))
@@ -449,15 +404,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
               fallback: () => getLocalCollectionCache<WorkAssignment[]>('workAssignments', [])
             }).catch(() => {})
           );
-        } else if (k === 'reports') {
-          tasks.push(
-            fetchCollectionCached<Report[]>('reports', 'reports', {
-              force,
-              forceManual: force,
-              maxDocs: 200,
-              fallback: () => getLocalCollectionCache<Report[]>('reports', [])
-            }).catch(() => {})
-          );
         } else if (k === 'tasks') {
           tasks.push(
             fetchCollectionCached<Task[]>('tasks', 'tasks', {
@@ -465,15 +411,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
               forceManual: force,
               maxDocs: 200,
               fallback: () => getLocalCollectionCache<Task[]>('tasks', [])
-            }).catch(() => {})
-          );
-        } else if (k === 'calendarEvents') {
-          tasks.push(
-            fetchCollectionCached<CalendarEvent[]>('calendarEvents', 'calendarEvents', {
-              force,
-              forceManual: force,
-              maxDocs: 300,
-              fallback: () => getLocalCollectionCache<CalendarEvent[]>('calendarEvents', [])
             }).catch(() => {})
           );
         } else if (k === 'leaveRecords') {
@@ -494,39 +431,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
               fallback: () => getLocalCollectionCache<AttendanceRecord[]>('attendance', [])
             }).catch(() => {})
           );
-        } else if (k === 'kpiStaff') {
-          tasks.push(
-            cachedFirestoreFetch<KpiStaffForm[]>(
-              'appcol:kpi_staff_forms',
-              APP_LAZY_TTL_MS,
-              async () => {
-                const forms = await fetchStaffFormsFromFirestore();
-                setState((prev) => ({ ...prev, kpiStaffForms: forms }));
-                return forms;
-              },
-              {
-                force,
-                forceManual: force,
-                fallback: () => loadStaffFormsFromCache()
-              }
-            ).catch(() => {})
-          );
-          tasks.push(
-            cachedFirestoreFetch<KpiStaffPeriod[]>(
-              'appcol:kpi_staff_periods',
-              APP_LAZY_TTL_MS,
-              async () => {
-                const periods = await ensureStaffPeriodsInFirestore();
-                setState((prev) => ({ ...prev, kpiStaffPeriods: periods }));
-                return periods;
-              },
-              {
-                force,
-                forceManual: force,
-                fallback: () => loadStaffPeriodsFromCache()
-              }
-            ).catch(() => {})
-          );
         }
       }
 
@@ -536,30 +440,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     },
     [user?.id, fetchCollectionCached]
   );
-
-  const setKpiStaffForms = (forms: KpiStaffForm[], options?: { skipFirestoreSync?: boolean }) => {
-    setState(prev => ({ ...prev, kpiStaffForms: forms }));
-    saveStaffFormsToCache(forms);
-    invalidateFirestoreCache('appcol:kpi_staff_forms');
-    if (!options?.skipFirestoreSync) {
-      forms.forEach(f => {
-        saveStaffFormToFirestore(f).catch(err => {
-          reportFirestoreError(err, 'AppContext.setKpiStaffForms');
-          console.error('Error syncing staff form to Firestore:', err);
-        });
-      });
-    }
-  };
-
-  const setKpiStaffPeriods = (periods: KpiStaffPeriod[]) => {
-    setState(prev => ({ ...prev, kpiStaffPeriods: periods }));
-    saveStaffPeriodsToCache(periods);
-    invalidateFirestoreCache('appcol:kpi_staff_periods');
-  };
-
-  const setKpiStaffCriteria = (criteria: KpiStaffCriterion[]) => {
-    setState(prev => ({ ...prev, kpiStaffCriteria: criteria }));
-  };
 
   // Core lightweight data fetch on login (6 essential collections via 5-min TTL cache, ZERO permanent onSnapshot storms!)
   useEffect(() => {
@@ -581,10 +461,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
           transform: (raw) => (raw.length > 0 ? (raw as Teacher[]) : DEFAULT_TEACHERS),
           fallback: () => getCachedTeachers()
         }),
-        // 2. Departments (4 docs)
+        // 2. Departments (4 docs, 15-min static metadata TTL)
         fetchCollectionCached<Department[]>('departments', 'departments', {
           force: isManualRetry,
           forceManual: isManualRetry,
+          ttlMs: APP_METADATA_TTL_MS,
           transform: (raw) => {
             if (!raw || raw.length === 0) return DEFAULT_DEPARTMENTS;
             return raw.map((d: any) => {
@@ -601,10 +482,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
           },
           fallback: () => getCachedDepartments()
         }),
-        // 3. Classes (36 docs)
+        // 3. Classes (36 docs, 15-min static metadata TTL)
         fetchCollectionCached<ClassInfo[]>('classes', 'classes', {
           force: isManualRetry,
           forceManual: isManualRetry,
+          ttlMs: APP_METADATA_TTL_MS,
           fallback: () => getLocalCollectionCache<ClassInfo[]>('classes', [])
         }),
         // 4. Notifications (bounded to 50 most recent docs)
@@ -614,10 +496,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
           maxDocs: 50,
           fallback: () => getLocalCollectionCache<Notification[]>('notifications', [])
         }),
-        // 5. System modules
+        // 5. System modules (15-min static metadata TTL)
         fetchCollectionCached<SystemModule[]>('system_modules', 'modules', {
           force: isManualRetry,
           forceManual: isManualRetry,
+          ttlMs: APP_METADATA_TTL_MS,
           transform: (raw) => {
             if (!raw || raw.length === 0) return DEFAULT_SYSTEM_MODULES;
             const list = raw as SystemModule[];
@@ -626,10 +509,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
           },
           fallback: () => DEFAULT_SYSTEM_MODULES
         }),
-        // 6. School stats (1 single document)
+        // 6. School stats (1 single document, 15-min TTL)
         cachedFirestoreFetch<SchoolStats | null>(
           'appcol:schoolStats',
-          APP_CORE_TTL_MS,
+          APP_METADATA_TTL_MS,
           async () => {
             const statsDocRef = doc(db, 'systemSettings', 'schoolStats');
             const snap = await getDoc(statsDocRef);
@@ -654,7 +537,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
                 }
               }));
               return merged;
-            } else if (isAdminOrBghUser && !hasSeededSchoolStatsRef.current && navigator.onLine) {
+            } else if (isAdminOrBghUser && !hasSeededSchoolStatsRef.current && navigator.onLine && canAttemptFirestoreRead()) {
               hasSeededSchoolStatsRef.current = true;
               const defaults: SchoolStats = {
                 totalTeachers: 42,
@@ -664,7 +547,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
                 motto: 'Nơi chắp cánh những ước mơ',
                 welcomeMessage: 'Chào mừng bạn!'
               };
-              setDoc(statsDocRef, defaults, { merge: true }).catch(() => {});
+              setDoc(statsDocRef, defaults, { merge: true })
+                .then(() => recordFirestoreWrite('appcol:schoolStats', 1))
+                .catch(() => {});
               return defaults;
             }
             return null;
@@ -698,6 +583,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!user?.id || !isAdminOrBghUser || !schoolStatsLoadedFromDbRef.current) return;
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    if (!canAttemptFirestoreRead()) return;
 
     const activeClassesCount = state.classes ? state.classes.filter(c => c.status !== 'inactive').length : 0;
     if (
@@ -711,7 +597,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         totalClasses: activeClassesCount
       };
       setState(prev => ({ ...prev, schoolStats: updatedStats }));
-      setDoc(doc(db, 'systemSettings', 'schoolStats'), sanitize(updatedStats), { merge: true }).catch(() => {});
+      setDoc(doc(db, 'systemSettings', 'schoolStats'), sanitize(updatedStats), { merge: true })
+        .then(() => recordFirestoreWrite('appcol:schoolStats', 1))
+        .catch(() => {});
     }
   }, [user?.id, isAdminOrBghUser, state.classes, state.schoolStats.totalClasses]);
 
@@ -1643,43 +1531,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const addCalendarEvent = async (event: CalendarEvent) => {
-    try {
-      if (!event.id) event.id = `ev${Date.now()}_${Math.random()}`;
-      setState(prev => {
-        const updated = [event, ...prev.calendarEvents.filter(ev => ev.id !== event.id)];
-        setLocalCollectionCache('calendarEvents', updated);
-        return { ...prev, calendarEvents: updated };
-      });
-      await setDoc(doc(db, 'calendarEvents', event.id), sanitize(event));
-      invalidateFirestoreCache('appcol:calendarEvents');
-    } catch (e) { handleDbError(e); }
-  };
-
-  const updateCalendarEvent = async (id: string, data: Partial<CalendarEvent>) => {
-    try {
-      setState(prev => {
-        const updated = prev.calendarEvents.map(ev => ev.id === id ? { ...ev, ...data } : ev);
-        setLocalCollectionCache('calendarEvents', updated);
-        return { ...prev, calendarEvents: updated };
-      });
-      await updateDoc(doc(db, 'calendarEvents', id), sanitize(data));
-      invalidateFirestoreCache('appcol:calendarEvents');
-    } catch (e) { handleDbError(e); }
-  };
-
-  const deleteCalendarEvent = async (id: string) => {
-    try {
-      setState(prev => {
-        const updated = prev.calendarEvents.filter(ev => ev.id !== id);
-        setLocalCollectionCache('calendarEvents', updated);
-        return { ...prev, calendarEvents: updated };
-      });
-      await deleteDoc(doc(db, 'calendarEvents', id));
-      invalidateFirestoreCache('appcol:calendarEvents');
-    } catch (e) { handleDbError(e); }
-  };
-
   const addNotification = async (notification: Notification) => {
     try {
       if (!notification.id) notification.id = `notif${Date.now()}_${Math.random()}`;
@@ -1714,43 +1565,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
       });
       await deleteDoc(doc(db, 'notifications', id));
       invalidateFirestoreCache('appcol:notifications');
-    } catch (e) { handleDbError(e); }
-  };
-
-  const addReport = async (report: Report) => {
-    try {
-      if (!report.id) report.id = `rep_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-      setState(prev => {
-        const updated = [report, ...prev.reports.filter(r => r.id !== report.id)];
-        setLocalCollectionCache('reports', updated);
-        return { ...prev, reports: updated };
-      });
-      await setDoc(doc(db, 'reports', report.id), sanitize(report));
-      invalidateFirestoreCache('appcol:reports');
-    } catch (e) { handleDbError(e); }
-  };
-
-  const updateReport = async (id: string, data: Partial<Report>) => {
-    try {
-      setState(prev => {
-        const updated = prev.reports.map(r => r.id === id ? { ...r, ...data } : r);
-        setLocalCollectionCache('reports', updated);
-        return { ...prev, reports: updated };
-      });
-      await updateDoc(doc(db, 'reports', id), sanitize(data));
-      invalidateFirestoreCache('appcol:reports');
-    } catch (e) { handleDbError(e); }
-  };
-
-  const deleteReport = async (id: string) => {
-    try {
-      setState(prev => {
-        const updated = prev.reports.filter(r => r.id !== id);
-        setLocalCollectionCache('reports', updated);
-        return { ...prev, reports: updated };
-      });
-      await deleteDoc(doc(db, 'reports', id));
-      invalidateFirestoreCache('appcol:reports');
     } catch (e) { handleDbError(e); }
   };
 
@@ -1986,20 +1800,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       deleteWorkAssignment,
       importWorkAssignments,
       seedOrResetSchoolTasks,
-      addCalendarEvent,
-      updateCalendarEvent,
-      deleteCalendarEvent,
       addNotification,
       updateNotification,
       deleteNotification,
-      addReport,
-      updateReport,
-      deleteReport,
       checkAndRepairKpiData,
-      updateSchoolStats,
-      setKpiStaffForms,
-      setKpiStaffPeriods,
-      setKpiStaffCriteria
+      updateSchoolStats
     }}>
       {state.error && user && !state.error.includes('resource-exhausted') && !state.error.includes('Hạn ngạch') && (
         <div className="fixed top-0 left-0 right-0 z-50 shadow-md py-2 px-4 transition-all duration-300 bg-rose-600/95 text-white backdrop-blur-sm border-b border-rose-500">

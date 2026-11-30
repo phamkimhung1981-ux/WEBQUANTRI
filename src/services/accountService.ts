@@ -36,6 +36,8 @@ import {
   canAttemptFirestoreRead,
   invalidateFirestoreCache,
   isQuotaExceededError,
+  recordFirestoreRead,
+  recordFirestoreWrite,
   reportFirestoreError,
   reportFirestoreSuccess
 } from '../utils/firestoreQuotaManager';
@@ -677,6 +679,9 @@ export function subscribeUserLivePermissions(
     onSnapshot(
       doc(db, CUSTOM_PERMISSIONS_COLLECTION, canonicalId),
       (snap) => {
+        if (!snap.metadata.fromCache) {
+          recordFirestoreRead('accounts:livePermissions', 1);
+        }
         if (snap.exists()) {
           handlePermSnapshot(snap.data());
         }
@@ -690,6 +695,9 @@ export function subscribeUserLivePermissions(
     onSnapshot(
       doc(db, ACCOUNTS_COLLECTION, canonicalId),
       (snap) => {
+        if (!snap.metadata.fromCache) {
+          recordFirestoreRead('accounts:livePermissions', 1);
+        }
         if (!snap.exists()) return;
         reportFirestoreSuccess();
         const d = snap.data();
@@ -2107,6 +2115,7 @@ export const accountService = {
    * Audit log helper
    */
   async addAuditLog(log: Omit<AccountAuditLog, 'id' | 'timestamp'>): Promise<void> {
+    if (!canAttemptFirestoreRead()) return;
     try {
       const id = `log_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
       const payload: AccountAuditLog = {
@@ -2115,32 +2124,46 @@ export const accountService = {
         timestamp: new Date().toISOString()
       };
       await setDoc(doc(db, AUDIT_COLLECTION, id), payload);
+      recordFirestoreWrite('accounts:auditLogs', 1);
+      invalidateFirestoreCache('accounts:auditLogs');
     } catch (e) {
+      reportFirestoreError(e, 'accounts.addAuditLog');
       console.warn('Could not write audit log:', e);
     }
   },
 
   /**
-   * Get latest audit logs
+   * Get latest audit logs (TTL 3 min + strictly bounded with limit(maxLogs))
    */
   async getAuditLogs(maxLogs: number = 50): Promise<AccountAuditLog[]> {
+    const safeLimit = Math.min(Math.max(1, maxLogs), 200);
     try {
-      const q = query(collection(db, AUDIT_COLLECTION), orderBy('timestamp', 'desc'), limit(maxLogs));
-      const snap = await getDocs(q);
-      if (!snap.empty) {
-        return snap.docs.map(d => ({ id: d.id, ...d.data() } as AccountAuditLog));
-      }
+      return await cachedFirestoreFetch<AccountAuditLog[]>(
+        `accounts:auditLogs:${safeLimit}`,
+        3 * 60 * 1000,
+        async () => {
+          try {
+            const q = query(collection(db, AUDIT_COLLECTION), orderBy('timestamp', 'desc'), limit(safeLimit));
+            const snap = await getDocs(q);
+            if (!snap.empty) {
+              return snap.docs.map(d => ({ id: d.id, ...d.data() } as AccountAuditLog));
+            }
+            return [];
+          } catch (e) {
+            console.warn('Error fetching ordered audit logs, falling back to bounded query:', e);
+            const snap = await getDocs(query(collection(db, AUDIT_COLLECTION), limit(safeLimit)));
+            return snap.docs
+              .map(d => ({ id: d.id, ...d.data() } as AccountAuditLog))
+              .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+              .slice(0, safeLimit);
+          }
+        },
+        {
+          fallback: () => []
+        }
+      );
+    } catch {
       return [];
-    } catch (e) {
-      console.warn('Error fetching audit logs, trying without orderBy:', e);
-      try {
-        const snap = await getDocs(collection(db, AUDIT_COLLECTION));
-        return snap.docs.map(d => ({ id: d.id, ...d.data() } as AccountAuditLog))
-          .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
-          .slice(0, maxLogs);
-      } catch (err) {
-        return [];
-      }
     }
   }
 };

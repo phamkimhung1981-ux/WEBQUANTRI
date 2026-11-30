@@ -1,34 +1,58 @@
-import { 
-  collection, 
-  doc, 
-  setDoc, 
-  getDocs, 
-  deleteDoc, 
-  query, 
-  where
-} from 'firebase/firestore';
-import { db } from '../lib/firebase';
-import { 
-  KpiEvidenceFile, 
-  ALLOWED_EVIDENCE_EXTENSIONS, 
-  ALLOWED_EVIDENCE_MIME_TYPES, 
-  MAX_EVIDENCE_FILE_SIZE 
-} from '../types/kpiEvidence';
-import { cleanFirestoreData } from './kpiVcService';
 import {
-  cachedFirestoreFetch,
-  canAttemptFirestoreRead,
-  invalidateFirestoreCache,
-  reportFirestoreError,
-  reportFirestoreSuccess,
-  subscribeQuotaManager,
-  getQuotaManagerState
-} from '../utils/firestoreQuotaManager';
+  supabase,
+  isSupabaseConfigured,
+  KPI_SUPABASE_TABLES,
+  extractSupabaseJsonRows,
+  toIsoTimestamp,
+} from '../lib/supabase';
+import {
+  getCachedSupabaseValue,
+  setCachedSupabaseValue,
+  invalidateSupabaseCache,
+} from '../lib/supabaseChannel';
+import {
+  KpiEvidenceFile,
+  ALLOWED_EVIDENCE_EXTENSIONS,
+  ALLOWED_EVIDENCE_MIME_TYPES,
+  MAX_EVIDENCE_FILE_SIZE,
+} from '../types/kpiEvidence';
+import { subscribeQuotaManager, getQuotaManagerState } from '../utils/firestoreQuotaManager';
 
-const COLLECTION_NAME = 'kpi_evidence_files';
+function cleanFirestoreData<T>(obj: T): T {
+  if (obj === null || obj === undefined) return obj;
+  if (Array.isArray(obj)) {
+    return obj.map((item) => cleanFirestoreData(item)).filter((item) => item !== undefined) as unknown as T;
+  }
+  if (typeof obj === 'object') {
+    const cleaned: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(obj as Record<string, unknown>)) {
+      if (v !== undefined) {
+        cleaned[k] = cleanFirestoreData(v);
+      }
+    }
+    return cleaned as T;
+  }
+  return obj;
+}
+
 const DB_NAME = 'SonLuong_KPI_Evidence_DB';
 const STORE_NAME = 'evidence_files';
-const EVIDENCE_CACHE_TTL_MS = 3 * 60 * 1000;
+const EVIDENCE_CACHE_TTL_MS = 2 * 60 * 1000;
+
+export function toEvidenceFileSupabaseRow(fileItem: KpiEvidenceFile): Record<string, unknown> {
+  const clean = cleanFirestoreData(fileItem);
+  return {
+    id: fileItem.id,
+    form_id: fileItem.formId || '',
+    criterion_id: fileItem.criterionId || '',
+    file_name: fileItem.fileName || '',
+    file_size: Number(fileItem.fileSize) || 0,
+    mime_type: fileItem.fileType || '',
+    uploaded_by: fileItem.uploadedBy || '',
+    uploaded_at: toIsoTimestamp(fileItem.uploadedAt, true),
+    data: clean,
+  };
+}
 
 function getAliasFormId(formId: string): string {
   if (!formId) return '';
@@ -39,12 +63,12 @@ function getAliasFormId(formId: string): string {
 
 function invalidateEvidenceFormCache(formId?: string): void {
   if (!formId) return;
-  invalidateFirestoreCache(`evidence:${formId}`);
+  invalidateSupabaseCache(`supabase:evidence:${formId}`);
   const alias = getAliasFormId(formId);
-  if (alias) invalidateFirestoreCache(`evidence:${alias}`);
+  if (alias) invalidateSupabaseCache(`supabase:evidence:${alias}`);
 }
 
-// IndexedDB Helper for robust local storage of heavy files
+// IndexedDB Helper for fast local storage & offline access
 function openIndexedDB(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof window === 'undefined' || typeof indexedDB === 'undefined' || !window.indexedDB) {
@@ -116,24 +140,19 @@ async function getFromIndexedDBForForm(formId: string): Promise<KpiEvidenceFile[
   }
 }
 
-/**
- * Validate a file before upload
- */
 export function validateEvidenceFile(file: File): { valid: boolean; error?: string } {
   if (!file) {
     return { valid: false, error: 'Tệp không tồn tại.' };
   }
 
-  // Size check
   if (file.size > MAX_EVIDENCE_FILE_SIZE) {
     const sizeMB = (file.size / (1024 * 1024)).toFixed(2);
-    return { 
-      valid: false, 
-      error: `Dung lượng tệp (${sizeMB} MB) vượt quá giới hạn cho phép (10 MB). Vui lòng chọn tệp nhỏ hơn.` 
+    return {
+      valid: false,
+      error: `Dung lượng tệp (${sizeMB} MB) vượt quá giới hạn cho phép (10 MB). Vui lòng chọn tệp nhỏ hơn.`,
     };
   }
 
-  // Format check
   const filename = file.name.toLowerCase();
   const ext = '.' + filename.split('.').pop();
   const isValidExt = ALLOWED_EVIDENCE_EXTENSIONS.includes(ext);
@@ -142,19 +161,18 @@ export function validateEvidenceFile(file: File): { valid: boolean; error?: stri
   if (!isValidExt && !isValidMime) {
     return {
       valid: false,
-      error: `Định dạng tệp "${ext}" không được hỗ trợ. Vui lòng tải lên tệp PDF, Word (.doc, .docx), Excel (.xls, .xlsx), PowerPoint (.ppt, .pptx) hoặc ảnh (JPG, PNG, WEBP).`
+      error: `Định dạng tệp "${ext}" không được hỗ trợ. Vui lòng tải lên tệp PDF, Word (.doc, .docx), Excel (.xls, .xlsx), PowerPoint (.ppt, .pptx) hoặc ảnh (JPG, PNG, WEBP).`,
     };
   }
 
   return { valid: true };
 }
 
-// Internal event emitter for local state sync across tabs & components
 type EvidenceChangeListener = (formId: string) => void;
 const changeListeners = new Set<EvidenceChangeListener>();
 
 export function notifyEvidenceChanged(formId: string) {
-  changeListeners.forEach(fn => {
+  changeListeners.forEach((fn) => {
     try {
       fn(formId);
     } catch (e) {
@@ -163,7 +181,6 @@ export function notifyEvidenceChanged(formId: string) {
   });
 }
 
-// Persistent deleted file tracker to prevent deleted files from re-appearing due to cache or latency
 const DELETED_FILES_KEY = 'SonLuong_KPI_Deleted_Evidence_IDs';
 
 export function getDeletedFileIds(): Set<string> {
@@ -199,28 +216,27 @@ export function onEvidenceChanged(fn: EvidenceChangeListener) {
 }
 
 /**
- * Save / upload an evidence file
+ * Lưu / tải lên tệp minh chứng KPI vào IndexedDB + Supabase
  */
 export async function saveEvidenceFile(fileItem: KpiEvidenceFile): Promise<void> {
-  const cleanData = cleanFirestoreData(fileItem);
-  
-  // 1. Save locally to IndexedDB
+  // 1. Lưu cục bộ IndexedDB
   await saveToIndexedDB(fileItem);
 
-  // 2. Save to Firestore if within doc size limit (~900KB Base64 data)
-  try {
-    const dataStr = JSON.stringify(cleanData);
-    if (dataStr.length < 900000) {
-      const docRef = doc(db, COLLECTION_NAME, fileItem.id);
-      await setDoc(docRef, cleanData, { merge: true });
-      reportFirestoreSuccess();
+  // 2. Lưu lên Supabase PostgreSQL (không còn giới hạn 1MB như Firestore)
+  if (isSupabaseConfigured() && supabase) {
+    try {
+      const row = toEvidenceFileSupabaseRow(fileItem);
+      const { error } = await supabase
+        .from(KPI_SUPABASE_TABLES.EVIDENCE_FILES)
+        .upsert(row, { onConflict: 'id' });
+      if (error) {
+        console.error('[Supabase KPI Evidence] Lỗi lưu minh chứng:', error);
+      }
+    } catch (err) {
+      console.error('[Supabase KPI Evidence] Lỗi lưu minh chứng:', err);
     }
-  } catch (err) {
-    reportFirestoreError(err);
-    console.error('Lỗi khi lưu minh chứng vào Firestore:', err);
   }
 
-  // 3. Invalidate cached Firestore list and notify listeners
   if (fileItem.formId) {
     invalidateEvidenceFormCache(fileItem.formId);
     notifyEvidenceChanged(fileItem.formId);
@@ -228,30 +244,37 @@ export async function saveEvidenceFile(fileItem: KpiEvidenceFile): Promise<void>
 }
 
 /**
- * Reassign evidence files formId (e.g. from draft_... to kpif_...)
+ * Chuyển formId cho minh chứng (VD từ draft_... sang kpif_...)
  */
-export async function reassignEvidenceFilesFormId(oldFormId: string, newFormId: string): Promise<void> {
+export async function reassignEvidenceFilesFormId(
+  oldFormId: string,
+  newFormId: string
+): Promise<void> {
   if (!oldFormId || !newFormId || oldFormId === newFormId) return;
 
   try {
-    // 1. Reassign in IndexedDB
     const idbFiles = await getFromIndexedDBForForm(oldFormId);
     for (const f of idbFiles) {
-      const updated = { ...f, formId: newFormId };
-      await saveToIndexedDB(updated);
+      await saveToIndexedDB({ ...f, formId: newFormId });
     }
 
-    // 2. Reassign in Firestore (respect circuit breaker)
-    if (canAttemptFirestoreRead()) {
-      const q = query(
-        collection(db, COLLECTION_NAME),
-        where('formId', '==', oldFormId)
-      );
-      const snap = await getDocs(q);
-      reportFirestoreSuccess();
-      for (const dSnap of snap.docs) {
-        const docRef = doc(db, COLLECTION_NAME, dSnap.id);
-        await setDoc(docRef, { formId: newFormId }, { merge: true });
+    if (isSupabaseConfigured() && supabase) {
+      const { data, error } = await supabase
+        .from(KPI_SUPABASE_TABLES.EVIDENCE_FILES)
+        .select('id, data')
+        .eq('form_id', oldFormId);
+
+      if (!error && Array.isArray(data) && data.length > 0) {
+        const existingFiles = extractSupabaseJsonRows<KpiEvidenceFile>(data);
+        const updatedRows = existingFiles.map((f) =>
+          toEvidenceFileSupabaseRow({ ...f, formId: newFormId })
+        );
+        const { error: upsertErr } = await supabase
+          .from(KPI_SUPABASE_TABLES.EVIDENCE_FILES)
+          .upsert(updatedRows, { onConflict: 'id' });
+        if (upsertErr) {
+          console.warn('[Supabase KPI Evidence] Lỗi chuyển mã phiếu:', upsertErr);
+        }
       }
     }
 
@@ -260,16 +283,15 @@ export async function reassignEvidenceFilesFormId(oldFormId: string, newFormId: 
     notifyEvidenceChanged(newFormId);
     notifyEvidenceChanged(oldFormId);
   } catch (err) {
-    reportFirestoreError(err);
     console.warn('Lỗi khi chuyển mã phiếu cho minh chứng:', err);
   }
 }
 
 /**
- * Delete an evidence file with audit log and permanent deletion
+ * Xóa tệp minh chứng + ghi audit log lên Supabase
  */
 export async function deleteEvidenceFile(
-  id: string, 
+  id: string,
   formId?: string,
   options?: {
     isLocked?: boolean;
@@ -284,42 +306,56 @@ export async function deleteEvidenceFile(
     return { success: false, error: 'Phiếu KPI đã bị khóa. Không thể xóa minh chứng.' };
   }
 
-  // 1. Synchronously mark as deleted locally
   markFileAsDeleted(cleanId);
 
-  // 2. Remove from IndexedDB
   try {
     await removeFromIndexedDB(cleanId);
   } catch (err) {
     console.warn(`[KPI Evidence Service] Cảnh báo khi xóa từ IndexedDB (ID=${cleanId}):`, err);
   }
 
-  // 3. Remove from Firestore
-  try {
-    const docRef = doc(db, COLLECTION_NAME, cleanId);
-    await deleteDoc(docRef);
-    reportFirestoreSuccess();
-  } catch (err: any) {
-    reportFirestoreError(err);
-    console.warn(`[KPI Evidence Service] Lỗi/Cảnh báo khi xóa document ID=${cleanId} khỏi Firestore:`, err);
+  if (isSupabaseConfigured() && supabase) {
+    try {
+      const { error } = await supabase
+        .from(KPI_SUPABASE_TABLES.EVIDENCE_FILES)
+        .delete()
+        .eq('id', cleanId);
+      if (error) {
+        console.warn(`[Supabase KPI Evidence] Lỗi xóa ID=${cleanId}:`, error);
+      }
+    } catch (err) {
+      console.warn(`[Supabase KPI Evidence] Lỗi xóa ID=${cleanId}:`, err);
+    }
+
+    try {
+      const auditId = `del_${Date.now()}_${cleanId}`;
+      const deletedAt = new Date().toISOString();
+      const auditPayload = {
+        id: auditId,
+        action: 'delete_evidence_file',
+        fileId: cleanId,
+        formId: formId || 'unknown',
+        deletedBy: options?.currentUserId || 'system',
+        deletedByName: options?.currentUserName || 'Người dùng',
+        deletedAt,
+      };
+      await supabase.from(KPI_SUPABASE_TABLES.EVIDENCE_AUDIT_LOGS).upsert(
+        {
+          id: auditId,
+          file_id: cleanId,
+          form_id: formId || 'unknown',
+          action: 'delete_evidence_file',
+          deleted_by: options?.currentUserId || 'system',
+          deleted_at: deletedAt,
+          data: auditPayload,
+        },
+        { onConflict: 'id' }
+      );
+    } catch (e) {
+      console.warn(`[Supabase KPI Evidence] Bỏ qua lỗi ghi audit log cho ID=${cleanId}:`, e);
+    }
   }
 
-  // 4. Log deletion audit entry in Firestore
-  try {
-    const auditRef = doc(db, 'kpi_evidence_audit_logs', `del_${Date.now()}_${cleanId}`);
-    await setDoc(auditRef, {
-      action: 'delete_evidence_file',
-      fileId: cleanId,
-      formId: formId || 'unknown',
-      deletedBy: options?.currentUserId || 'system',
-      deletedByName: options?.currentUserName || 'Người dùng',
-      deletedAt: new Date().toISOString()
-    });
-  } catch (e) {
-    console.warn(`[KPI Evidence Service] Bỏ qua lỗi ghi audit log cho ID=${cleanId}:`, e);
-  }
-
-  // 5. Invalidate cache and notify all listeners immediately
   if (formId) {
     invalidateEvidenceFormCache(formId);
     notifyEvidenceChanged(formId);
@@ -329,34 +365,41 @@ export async function deleteEvidenceFile(
 }
 
 /**
- * Get evidence files for a KPI form (TTL-cached Firestore read + live IndexedDB merge)
+ * Lấy danh sách minh chứng của một phiếu KPI (Supabase + IndexedDB)
  */
-export async function getEvidenceFilesForForm(formId: string, forceRefresh: boolean = false): Promise<KpiEvidenceFile[]> {
+export async function getEvidenceFilesForForm(
+  formId: string,
+  forceRefresh: boolean = false
+): Promise<KpiEvidenceFile[]> {
   if (!formId) return [];
 
   const deletedIds = getDeletedFileIds();
   const aliasFormId = getAliasFormId(formId);
   const formIdsToQuery = Array.from(new Set([formId, aliasFormId])).filter(Boolean);
+  const cacheKey = `supabase:evidence:${formId}`;
 
-  const firestoreFiles = await cachedFirestoreFetch<KpiEvidenceFile[]>(
-    `evidence:${formId}`,
-    EVIDENCE_CACHE_TTL_MS,
-    async () => {
-      const results: KpiEvidenceFile[] = [];
-      for (const fid of formIdsToQuery) {
-        const q = query(
-          collection(db, COLLECTION_NAME),
-          where('formId', '==', fid)
-        );
-        const snap = await getDocs(q);
-        results.push(...snap.docs.map(d => d.data() as KpiEvidenceFile));
-      }
-      return results;
-    },
-    { fallback: () => [], force: forceRefresh }
-  );
+  let remoteFiles: KpiEvidenceFile[] = [];
+  const cachedRemote = !forceRefresh
+    ? getCachedSupabaseValue<KpiEvidenceFile[]>(cacheKey, false)
+    : undefined;
 
-  // Merge with IndexedDB
+  if (cachedRemote) {
+    remoteFiles = cachedRemote;
+  } else if (isSupabaseConfigured() && supabase) {
+    try {
+      const { data, error } = await supabase
+        .from(KPI_SUPABASE_TABLES.EVIDENCE_FILES)
+        .select('id, data')
+        .in('form_id', formIdsToQuery);
+      if (error) throw error;
+      remoteFiles = extractSupabaseJsonRows<KpiEvidenceFile>(data);
+      setCachedSupabaseValue(cacheKey, remoteFiles, EVIDENCE_CACHE_TTL_MS);
+    } catch (err) {
+      console.warn('[Supabase KPI Evidence] Lỗi đọc minh chứng:', err);
+      remoteFiles = getCachedSupabaseValue<KpiEvidenceFile[]>(cacheKey, true) || [];
+    }
+  }
+
   const idbFiles: KpiEvidenceFile[] = [];
   for (const fid of formIdsToQuery) {
     const files = await getFromIndexedDBForForm(fid);
@@ -364,26 +407,22 @@ export async function getEvidenceFilesForForm(formId: string, forceRefresh: bool
   }
 
   const fileMap = new Map<string, KpiEvidenceFile>();
-  idbFiles.forEach(f => {
+  idbFiles.forEach((f) => {
     if (!deletedIds.has(f.id)) {
       fileMap.set(f.id, f);
     }
   });
-  firestoreFiles.forEach(f => {
+  remoteFiles.forEach((f) => {
     if (!deletedIds.has(f.id)) {
       fileMap.set(f.id, f);
     }
   });
 
-  return Array.from(fileMap.values()).sort((a, b) =>
-    new Date(a.uploadedAt || 0).getTime() - new Date(b.uploadedAt || 0).getTime()
+  return Array.from(fileMap.values()).sort(
+    (a, b) => new Date(a.uploadedAt || 0).getTime() - new Date(b.uploadedAt || 0).getTime()
   );
 }
 
-/**
- * Subscribe to evidence files for a form using TTL-cached fetches + local change events
- * (eliminates redundant onSnapshot + getDocs read amplification).
- */
 export function subscribeEvidenceFilesForForm(
   formId: string,
   onUpdate: (files: KpiEvidenceFile[]) => void
@@ -410,17 +449,14 @@ export function subscribeEvidenceFilesForForm(
     }
   };
 
-  // Initial load (served from 3-min TTL cache if revisited)
   void sync(false);
 
-  // Local upload/delete event listener (instant UI update)
   const unsubLocal = onEvidenceChanged((changedFormId) => {
     if (!changedFormId || changedFormId === formId || changedFormId === getAliasFormId(formId)) {
       void sync(false);
     }
   });
 
-  // Manual "Thử đồng bộ lại" listener
   const unsubQuota = subscribeQuotaManager((state) => {
     if (state.epoch !== lastEpoch) {
       lastEpoch = state.epoch;
@@ -436,9 +472,6 @@ export function subscribeEvidenceFilesForForm(
   };
 }
 
-/**
- * Helper to convert File to Data URL
- */
 export function fileToDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -448,9 +481,6 @@ export function fileToDataUrl(file: File): Promise<string> {
   });
 }
 
-/**
- * Format bytes into human readable size
- */
 export function formatFileSize(bytes: number): string {
   if (bytes === 0) return '0 B';
   const k = 1024;

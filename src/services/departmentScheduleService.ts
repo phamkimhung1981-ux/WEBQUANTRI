@@ -4,19 +4,26 @@ import {
   getDocs,
   getDoc,
   setDoc,
-  updateDoc,
   deleteDoc,
   query,
-  orderBy,
-  where
+  orderBy
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { DepartmentWeeklySchedule, DepartmentScheduleDayItem } from '../types/departmentSchedule';
-import { getWeekInfoByNumber, getCurrentSchoolWeekInfo, getWeekDayDates, WeekDayDateItem } from '../utils/schoolWeekUtils';
+import { getWeekInfoByNumber, getWeekDayDates } from '../utils/schoolWeekUtils';
 import { safeLocalStorageSet } from '../utils/envUtils';
+import {
+  cachedFirestoreFetch,
+  getCachedFirestoreValue,
+  setCachedFirestoreValue,
+  recordFirestoreWrite,
+  reportFirestoreError,
+  reportFirestoreSuccess
+} from '../utils/firestoreQuotaManager';
 
 const COLLECTION_NAME = 'department_weekly_schedules';
 const LOCAL_STORAGE_KEY = 'school_department_weekly_schedules';
+const DEPT_SCHEDULE_TTL_MS = 5 * 60 * 1000; // 5 minutes TTL
 
 export const CANONICAL_DEPARTMENTS = [
   {
@@ -212,7 +219,7 @@ export const departmentScheduleService = {
   },
 
   /**
-   * Fetch all department weekly schedules with fallback to localStorage
+   * Fetch all department weekly schedules with 5-min TTL cache & fallback to localStorage
    */
   async getSchedules(filter?: {
     departmentId?: string;
@@ -220,19 +227,29 @@ export const departmentScheduleService = {
     weekNumber?: number;
   }): Promise<DepartmentWeeklySchedule[]> {
     try {
-      const q = query(collection(db, COLLECTION_NAME), orderBy('updatedAt', 'desc'));
-      const querySnapshot = await getDocs(q);
-      const list: DepartmentWeeklySchedule[] = [];
-      querySnapshot.forEach((d) => {
-        list.push({ id: d.id, ...d.data() } as DepartmentWeeklySchedule);
-      });
+      const sanitized = await cachedFirestoreFetch<DepartmentWeeklySchedule[]>(
+        'deptSchedule:all',
+        DEPT_SCHEDULE_TTL_MS,
+        async () => {
+          const q = query(collection(db, COLLECTION_NAME), orderBy('updatedAt', 'desc'));
+          const querySnapshot = await getDocs(q);
+          const list: DepartmentWeeklySchedule[] = [];
+          querySnapshot.forEach((d) => {
+            list.push({ id: d.id, ...d.data() } as DepartmentWeeklySchedule);
+          });
 
-      if (list.length === 0) {
-        return this.getLocalOrSeedSchedules(filter);
-      }
+          if (list.length === 0) {
+            return this.getLocalOrSeedSchedules();
+          }
 
-      const sanitized = this.sanitizeSchedules(list);
-      safeLocalStorageSet(LOCAL_STORAGE_KEY, JSON.stringify(sanitized));
+          const cleaned = this.sanitizeSchedules(list);
+          safeLocalStorageSet(LOCAL_STORAGE_KEY, JSON.stringify(cleaned));
+          return cleaned;
+        },
+        {
+          fallback: () => this.getLocalOrSeedSchedules()
+        }
+      );
 
       return this.applyFilter(sanitized, filter);
     } catch (error) {
@@ -265,23 +282,44 @@ export const departmentScheduleService = {
   },
 
   /**
-   * Get single schedule by ID
+   * Get single schedule by ID (checks TTL list cache first -> 0 extra reads)
    */
   async getScheduleById(id: string): Promise<DepartmentWeeklySchedule | null> {
-    try {
-      const docRef = doc(db, COLLECTION_NAME, id);
-      const snapshot = await getDoc(docRef);
-      if (snapshot.exists()) {
-        const item = { id: snapshot.id, ...snapshot.data() } as DepartmentWeeklySchedule;
-        return this.normalizeScheduleForWeek(item, item.weekNumber || 5, '2026-2027');
-      }
-    } catch (e) {
-      console.warn('Cannot fetch from Firestore, searching local storage:', e);
+    const cachedAll = getCachedFirestoreValue<DepartmentWeeklySchedule[]>('deptSchedule:all');
+    if (cachedAll) {
+      const hit = cachedAll.find((s) => s.id === id);
+      if (hit) return this.normalizeScheduleForWeek(hit, hit.weekNumber || 5, '2026-2027');
     }
 
-    const localList = this.getLocalSchedules();
-    const found = localList.find((s) => s.id === id);
-    return found ? this.normalizeScheduleForWeek(found, found.weekNumber || 5, '2026-2027') : null;
+    try {
+      return await cachedFirestoreFetch<DepartmentWeeklySchedule | null>(
+        `deptSchedule:id:${id}`,
+        DEPT_SCHEDULE_TTL_MS,
+        async () => {
+          const docRef = doc(db, COLLECTION_NAME, id);
+          const snapshot = await getDoc(docRef);
+          if (snapshot.exists()) {
+            const item = { id: snapshot.id, ...snapshot.data() } as DepartmentWeeklySchedule;
+            return this.normalizeScheduleForWeek(item, item.weekNumber || 5, '2026-2027');
+          }
+          const localList = this.getLocalSchedules();
+          const found = localList.find((s) => s.id === id);
+          return found ? this.normalizeScheduleForWeek(found, found.weekNumber || 5, '2026-2027') : null;
+        },
+        {
+          fallback: () => {
+            const localList = this.getLocalSchedules();
+            const found = localList.find((s) => s.id === id);
+            return found ? this.normalizeScheduleForWeek(found, found.weekNumber || 5, '2026-2027') : null;
+          }
+        }
+      );
+    } catch (e) {
+      console.warn('Cannot fetch from Firestore, searching local storage:', e);
+      const localList = this.getLocalSchedules();
+      const found = localList.find((s) => s.id === id);
+      return found ? this.normalizeScheduleForWeek(found, found.weekNumber || 5, '2026-2027') : null;
+    }
   },
 
   /**
@@ -296,21 +334,28 @@ export const departmentScheduleService = {
       createdAt: normalized.createdAt || now
     };
 
-    // 1. Save to localStorage immediately
-    const localList = this.getLocalSchedules();
-    const existingIdx = localList.findIndex((s) => s.id === normalized.id);
+    // 1. Update TTL cache + localStorage immediately
+    const baseList = [
+      ...(getCachedFirestoreValue<DepartmentWeeklySchedule[]>('deptSchedule:all', true) ?? this.getLocalSchedules())
+    ];
+    const existingIdx = baseList.findIndex((s) => s.id === normalized.id);
     if (existingIdx >= 0) {
-      localList[existingIdx] = dataToSave;
+      baseList[existingIdx] = dataToSave;
     } else {
-      localList.unshift(dataToSave);
+      baseList.unshift(dataToSave);
     }
-    safeLocalStorageSet(LOCAL_STORAGE_KEY, JSON.stringify(localList));
+    setCachedFirestoreValue('deptSchedule:all', baseList, DEPT_SCHEDULE_TTL_MS);
+    setCachedFirestoreValue(`deptSchedule:id:${normalized.id}`, dataToSave, DEPT_SCHEDULE_TTL_MS);
+    safeLocalStorageSet(LOCAL_STORAGE_KEY, JSON.stringify(baseList));
 
     // 2. Persist to Firestore
     try {
       const docRef = doc(db, COLLECTION_NAME, normalized.id);
       await setDoc(docRef, dataToSave, { merge: true });
+      recordFirestoreWrite('deptSchedule', 1);
+      reportFirestoreSuccess();
     } catch (error) {
+      reportFirestoreError(error, 'deptSchedule.saveSchedule');
       console.error('Error saving schedule to Firestore (saved to localStorage cache):', error);
     }
   },
@@ -319,13 +364,19 @@ export const departmentScheduleService = {
    * Delete schedule
    */
   async deleteSchedule(id: string): Promise<void> {
-    const localList = this.getLocalSchedules().filter((s) => s.id !== id);
-    safeLocalStorageSet(LOCAL_STORAGE_KEY, JSON.stringify(localList));
+    const baseList = (
+      getCachedFirestoreValue<DepartmentWeeklySchedule[]>('deptSchedule:all', true) ?? this.getLocalSchedules()
+    ).filter((s) => s.id !== id);
+    setCachedFirestoreValue('deptSchedule:all', baseList, DEPT_SCHEDULE_TTL_MS);
+    safeLocalStorageSet(LOCAL_STORAGE_KEY, JSON.stringify(baseList));
 
     try {
       const docRef = doc(db, COLLECTION_NAME, id);
       await deleteDoc(docRef);
+      recordFirestoreWrite('deptSchedule', 1);
+      reportFirestoreSuccess();
     } catch (error) {
+      reportFirestoreError(error, 'deptSchedule.deleteSchedule');
       console.error('Error deleting schedule from Firestore:', error);
     }
   },

@@ -1,11 +1,20 @@
-import { collection, doc, getDocs, setDoc, getDoc, deleteDoc } from 'firebase/firestore';
+import { collection, doc, getDocs, setDoc, getDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { SchoolWorkSchedule, SchoolWorkDay, SchoolWorkItem } from '../types/schoolWorkSchedule';
 import { getWeekInfoByNumber } from '../utils/schoolWeekUtils';
 import { safeLocalStorageSet } from '../utils/envUtils';
+import {
+  cachedFirestoreFetch,
+  setCachedFirestoreValue,
+  invalidateFirestoreCache,
+  recordFirestoreWrite,
+  reportFirestoreError,
+  reportFirestoreSuccess
+} from '../utils/firestoreQuotaManager';
 
 const COLLECTION_NAME = 'schoolWorkSchedules';
 const STORAGE_KEY_PREFIX = 'thpt_son_luong_school_work_schedule_';
+const SCHOOL_WORK_TTL_MS = 5 * 60 * 1000; // 5 minutes TTL
 
 export const DEFAULT_DEPARTMENTS_CONFIG = [
   { id: 'all', name: 'TOÀN TRƯỜNG', label: 'Toàn trường' },
@@ -259,55 +268,44 @@ export const schoolWorkScheduleService = {
       }
     }
 
-    // 2. Try Firestore with a 1500ms timeout guard
-    let firestoreSchedule: SchoolWorkSchedule | null = null;
+    // 2. Fetch via centralized 5-min TTL cache + circuit breaker (0 reads on revisit)
+    const fallbackSample = (): SchoolWorkSchedule => {
+      if (cachedSchedule) return cachedSchedule;
+      return (weekNumber === 3 || weekNumber === 8)
+        ? generateSampleSchoolWorkSchedule(weekNumber, academicYear, departmentId)
+        : generateEmptySchoolWorkSchedule(weekNumber, academicYear, departmentId);
+    };
+
     try {
-      const docRef = doc(db, COLLECTION_NAME, docId);
-      const fetchPromise = getDoc(docRef);
-      const timeoutPromise = new Promise<null>((_, reject) =>
-        setTimeout(() => reject(new Error('Firestore read timeout')), 1500)
+      return await cachedFirestoreFetch<SchoolWorkSchedule>(
+        `schoolWork:${docId}`,
+        SCHOOL_WORK_TTL_MS,
+        async () => {
+          const docRef = doc(db, COLLECTION_NAME, docId);
+          const fetchPromise = getDoc(docRef);
+          const timeoutPromise = new Promise<null>((_, reject) =>
+            setTimeout(() => reject(new Error('Firestore read timeout')), 2500)
+          );
+          const snapshot: any = await Promise.race([fetchPromise, timeoutPromise]);
+          if (snapshot && typeof snapshot.exists === 'function' && snapshot.exists()) {
+            const firestoreSchedule = snapshot.data() as SchoolWorkSchedule;
+            if (typeof window !== 'undefined') {
+              safeLocalStorageSet(STORAGE_KEY_PREFIX + docId, JSON.stringify(firestoreSchedule));
+            }
+            return firestoreSchedule;
+          }
+          // Do NOT auto-write sample/empty schedules to Firestore merely on browsing;
+          // return sample in memory/cache and persist only when user explicitly edits/saves.
+          return fallbackSample();
+        },
+        {
+          fallback: fallbackSample
+        }
       );
-      const snapshot: any = await Promise.race([fetchPromise, timeoutPromise]);
-      if (snapshot && typeof snapshot.exists === 'function' && snapshot.exists()) {
-        firestoreSchedule = snapshot.data() as SchoolWorkSchedule;
-      }
     } catch (e) {
-      console.warn('Firestore getSchedule warning / timeout, fallback to cache:', e);
+      console.warn('Firestore getSchedule warning / fallback to cache:', e);
+      return fallbackSample();
     }
-
-    // 3. Smart resolution between Cache and Firestore:
-    // If we have both, compare timestamps and non-empty tasks so user edits are NEVER wiped out by stale/empty Firestore docs
-    if (cachedSchedule && firestoreSchedule) {
-      const cachedTime = new Date(cachedSchedule.updated_at || 0).getTime();
-      const firestoreTime = new Date(firestoreSchedule.updated_at || 0).getTime();
-      const cachedTasks = cachedSchedule.days?.reduce((acc, d) => acc + (d.morning_tasks?.length || 0) + (d.afternoon_tasks?.length || 0), 0) || 0;
-      const firestoreTasks = firestoreSchedule.days?.reduce((acc, d) => acc + (d.morning_tasks?.length || 0) + (d.afternoon_tasks?.length || 0), 0) || 0;
-
-      if (typeof window !== 'undefined') {
-        safeLocalStorageSet(STORAGE_KEY_PREFIX + docId, JSON.stringify(firestoreSchedule));
-      }
-      return firestoreSchedule;
-    }
-
-    if (cachedSchedule) {
-      return cachedSchedule;
-    }
-
-    if (firestoreSchedule) {
-      if (typeof window !== 'undefined') {
-        safeLocalStorageSet(STORAGE_KEY_PREFIX + docId, JSON.stringify(firestoreSchedule));
-      }
-      return firestoreSchedule;
-    }
-
-    // 4. Fallback: generate sample if week 3 or 8 or empty
-    const sample = (weekNumber === 3 || weekNumber === 8)
-      ? generateSampleSchoolWorkSchedule(weekNumber, academicYear, departmentId)
-      : generateEmptySchoolWorkSchedule(weekNumber, academicYear, departmentId);
-
-    // Auto save asynchronously
-    this.saveSchedule(sample).catch(() => {});
-    return sample;
   },
 
   async saveSchedule(schedule: SchoolWorkSchedule): Promise<void> {
@@ -315,21 +313,26 @@ export const schoolWorkScheduleService = {
     schedule.id = docId;
     schedule.updated_at = new Date().toISOString();
 
-    // 1. Save to localStorage immediately and synchronously
+    // 1. Update memory TTL cache and localStorage immediately
+    setCachedFirestoreValue(`schoolWork:${docId}`, schedule, SCHOOL_WORK_TTL_MS);
+    invalidateFirestoreCache('schoolWork:all');
     if (typeof window !== 'undefined') {
       safeLocalStorageSet(STORAGE_KEY_PREFIX + docId, JSON.stringify(schedule));
     }
 
-    // 2. Save to Firestore with timeout guard (2000ms max) to prevent freezing when quota is exceeded
+    // 2. Save to Firestore with timeout guard (2500ms max) to prevent freezing when quota is exceeded
     try {
       const cleanData = JSON.parse(JSON.stringify(schedule));
       const docRef = doc(db, COLLECTION_NAME, docId);
       const firestorePromise = setDoc(docRef, cleanData);
       const timeoutPromise = new Promise((_, reject) =>
-        setTimeout(() => reject(new Error('Firestore save timeout')), 2000)
+        setTimeout(() => reject(new Error('Firestore save timeout')), 2500)
       );
       await Promise.race([firestorePromise, timeoutPromise]);
+      recordFirestoreWrite('schoolWork', 1);
+      reportFirestoreSuccess();
     } catch (e) {
+      reportFirestoreError(e, 'schoolWork.saveSchedule');
       console.warn('Firestore saveSchedule error / quota / timeout, saved in local cache:', e);
     }
   },
@@ -408,13 +411,23 @@ export const schoolWorkScheduleService = {
 
   async getAllSchedules(): Promise<SchoolWorkSchedule[]> {
     try {
-      const snap = await getDocs(collection(db, COLLECTION_NAME));
-      if (!snap.empty) {
-        return snap.docs.map(d => d.data() as SchoolWorkSchedule);
-      }
+      return await cachedFirestoreFetch<SchoolWorkSchedule[]>(
+        'schoolWork:all',
+        SCHOOL_WORK_TTL_MS,
+        async () => {
+          const snap = await getDocs(collection(db, COLLECTION_NAME));
+          if (!snap.empty) {
+            return snap.docs.map(d => d.data() as SchoolWorkSchedule);
+          }
+          return [];
+        },
+        {
+          fallback: () => []
+        }
+      );
     } catch (e) {
       console.warn('Could not list all from Firestore:', e);
+      return [];
     }
-    return [];
   }
 };

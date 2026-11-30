@@ -17,6 +17,8 @@ import {
   canAttemptFirestoreRead,
   createCachedSubscriptionChannel,
   isQuotaExceededError,
+  recordFirestoreRead,
+  recordFirestoreWrite,
   reportFirestoreError,
   reportFirestoreSuccess
 } from '../utils/firestoreQuotaManager';
@@ -721,9 +723,9 @@ export const homeroomService = {
         return { totalProcessed: 0, newCount: 0, updatedCount: 0, byClass: {} };
       }
 
-      // 1. Fetch all classes to resolve target class IDs by class name
-      const clsSnap = await getDocs(collection(db, 'classes'));
-      const classesList: ClassInfo[] = clsSnap.docs.map(d => ({ id: d.id, ...d.data() } as ClassInfo));
+      // 1. Reuse cached classes channel (avoids redundant full-collection read)
+      const classesList: ClassInfo[] =
+        classesChannel.getSnapshot() ?? (await classesChannel.refresh(false)) ?? [];
       const classMapByName = new Map<string, ClassInfo>();
       const classMapById = new Map<string, ClassInfo>();
       classesList.forEach(c => {
@@ -731,9 +733,9 @@ export const homeroomService = {
         classMapById.set(c.id, c);
       });
 
-      // 2. Fetch all existing students to perform upsert indexing
-      const stdSnap = await getDocs(collection(db, 'students'));
-      const existingStudents: Student[] = stdSnap.docs.map(d => ({ id: d.id, ...d.data() } as Student));
+      // 2. Reuse cached students channel for upsert indexing (~1,236 reads saved when warm)
+      const existingStudents: Student[] =
+        studentsChannel.getSnapshot() ?? (await studentsChannel.refresh(false)) ?? [];
 
       const existingByCode = new Map<string, Student>();
       const existingByNameAndClass = new Map<string, Student>();
@@ -841,16 +843,39 @@ export const homeroomService = {
           batch.set(doc(db, 'students', op.docId), sanitize(op.payload), { merge: true });
         });
         await batch.commit();
+        recordFirestoreWrite('homeroom:students', chunk.length);
       }
 
-      // 3. Recalculate and update totalStudents in classes
-      for (const cId of affectedClassIds) {
-        const q = query(collection(db, 'students'), where('classId', '==', cId));
-        const snap = await getDocs(q);
-        await updateDoc(doc(db, 'classes', cId), { totalStudents: snap.size });
+      // 3. Merge into cached students list and recalculate affected class totals in memory (0 extra reads!)
+      const mergedMap = new Map<string, Student>();
+      existingStudents.forEach(s => mergedMap.set(s.id, s));
+      operations.forEach(op => mergedMap.set(op.docId, op.payload));
+      const mergedStudents = sortStudentsList(Array.from(mergedMap.values()));
+
+      const updatedClasses = classesList.map(c => {
+        if (!affectedClassIds.has(c.id)) return c;
+        const count = mergedStudents.filter(s => s.classId === c.id).length;
+        return { ...c, totalStudents: count };
+      });
+      if (affectedClassIds.size > 0) {
+        const classBatch = writeBatch(db);
+        let classWrites = 0;
+        for (const cId of affectedClassIds) {
+          const count = mergedStudents.filter(s => s.classId === cId).length;
+          classBatch.set(doc(db, 'classes', cId), { totalStudents: count }, { merge: true });
+          classWrites++;
+        }
+        if (classWrites > 0) {
+          await classBatch.commit();
+          recordFirestoreWrite('homeroom:classes', classWrites);
+        }
       }
-      studentsChannel.invalidate(true);
-      classesChannel.invalidate(true);
+
+      safeStorage.setItem(HOMEROOM_CACHE_KEYS.STUDENTS, mergedStudents);
+      studentsChannel.publish(mergedStudents);
+      safeStorage.setItem(HOMEROOM_CACHE_KEYS.CLASSES, updatedClasses);
+      classesChannel.publish(updatedClasses);
+      reportFirestoreSuccess();
 
       return {
         totalProcessed: studentsList.length,
@@ -871,6 +896,8 @@ export const homeroomService = {
   async updateStudent(id: string, updates: Partial<Student>) {
     try {
       await updateDoc(doc(db, 'students', id), sanitize(updates));
+      recordFirestoreWrite('homeroom:students', 1);
+      reportFirestoreSuccess();
       const next = sortStudentsList((studentsChannel.getSnapshot() || []).map(s => s.id === id ? { ...s, ...updates } : s));
       safeStorage.setItem(HOMEROOM_CACHE_KEYS.STUDENTS, next);
       studentsChannel.publish(next);
@@ -883,6 +910,8 @@ export const homeroomService = {
   async deleteStudent(id: string) {
     try {
       await deleteDoc(doc(db, 'students', id));
+      recordFirestoreWrite('homeroom:students', 1);
+      reportFirestoreSuccess();
       const next = (studentsChannel.getSnapshot() || []).filter(s => s.id !== id);
       safeStorage.setItem(HOMEROOM_CACHE_KEYS.STUDENTS, next);
       studentsChannel.publish(next);
@@ -908,103 +937,85 @@ export const homeroomService = {
           batch.delete(doc(db, 'students', id));
         });
         await batch.commit();
+        recordFirestoreWrite('homeroom:students', chunk.length);
       }
 
-      // 2. Clean up related records if requested
+      // 2. Clean up related records using targeted `where('studentId', 'in', chunk30)` queries
+      // (eliminates 4 full-collection scans on every bulk student delete)
       if (options?.deleteRecordsAndAssessments !== false && ids.length > 0) {
-        const idSet = new Set(ids);
-
-        // Conduct records
-        try {
-          const recSnap = await getDocs(collection(db, 'conduct_records'));
-          const recDocs = recSnap.docs.filter(d => {
-            const r = d.data();
-            const matchStudent = r.studentId && idSet.has(r.studentId);
-            const matchYear = !options?.schoolYear || !r.schoolYear || r.schoolYear === options.schoolYear;
-            return matchStudent && matchYear;
-          });
-          for (let i = 0; i < recDocs.length; i += 400) {
-            const batch = writeBatch(db);
-            recDocs.slice(i, i + 400).forEach(d => batch.delete(d.ref));
-            await batch.commit();
+        const relatedCollections = [
+          'conduct_records',
+          'conduct_evaluations',
+          'teacher_assessments',
+          'youth_discipline_violations'
+        ];
+        for (const colName of relatedCollections) {
+          try {
+            const docsToDelete: any[] = [];
+            for (let i = 0; i < ids.length; i += 30) {
+              const idChunk = ids.slice(i, i + 30);
+              const snap = await getDocs(query(collection(db, colName), where('studentId', 'in', idChunk)));
+              recordFirestoreRead(`homeroom:${colName}`, Math.max(1, snap.size));
+              snap.docs.forEach(d => {
+                const r = d.data();
+                const matchYear = !options?.schoolYear || !r.schoolYear || r.schoolYear === options.schoolYear;
+                if (matchYear) docsToDelete.push(d);
+              });
+            }
+            for (let i = 0; i < docsToDelete.length; i += 400) {
+              const batch = writeBatch(db);
+              const chunk = docsToDelete.slice(i, i + 400);
+              chunk.forEach(d => batch.delete(d.ref));
+              await batch.commit();
+              recordFirestoreWrite(`homeroom:${colName}`, chunk.length);
+            }
+          } catch (e) {
+            console.warn(`Error deleting ${colName} in bulk delete:`, e);
           }
-        } catch (e) {
-          console.warn('Error deleting conduct_records in bulk delete:', e);
-        }
-
-        // Conduct evaluations
-        try {
-          const evalSnap = await getDocs(collection(db, 'conduct_evaluations'));
-          const evalDocs = evalSnap.docs.filter(d => {
-            const e = d.data();
-            const matchStudent = e.studentId && idSet.has(e.studentId);
-            const matchYear = !options?.schoolYear || !e.schoolYear || e.schoolYear === options.schoolYear;
-            return matchStudent && matchYear;
-          });
-          for (let i = 0; i < evalDocs.length; i += 400) {
-            const batch = writeBatch(db);
-            evalDocs.slice(i, i + 400).forEach(d => batch.delete(d.ref));
-            await batch.commit();
-          }
-        } catch (e) {
-          console.warn('Error deleting conduct_evaluations in bulk delete:', e);
-        }
-
-        // Teacher assessments
-        try {
-          const taSnap = await getDocs(collection(db, 'teacher_assessments'));
-          const taDocs = taSnap.docs.filter(d => {
-            const a = d.data();
-            const matchStudent = a.studentId && idSet.has(a.studentId);
-            const matchYear = !options?.schoolYear || !a.schoolYear || a.schoolYear === options.schoolYear;
-            return matchStudent && matchYear;
-          });
-          for (let i = 0; i < taDocs.length; i += 400) {
-            const batch = writeBatch(db);
-            taDocs.slice(i, i + 400).forEach(d => batch.delete(d.ref));
-            await batch.commit();
-          }
-        } catch (e) {
-          console.warn('Error deleting teacher_assessments in bulk delete:', e);
-        }
-
-        // Youth discipline violations
-        try {
-          const ydVioSnap = await getDocs(collection(db, 'youth_discipline_violations'));
-          const ydDocs = ydVioSnap.docs.filter(d => {
-            const v = d.data();
-            const matchStudent = v.studentId && idSet.has(v.studentId);
-            const matchYear = !options?.schoolYear || !v.schoolYear || v.schoolYear === options.schoolYear;
-            return matchStudent && matchYear;
-          });
-          for (let i = 0; i < ydDocs.length; i += 400) {
-            const batch = writeBatch(db);
-            ydDocs.slice(i, i + 400).forEach(d => batch.delete(d.ref));
-            await batch.commit();
-          }
-        } catch (e) {
-          console.warn('Error deleting youth_discipline_violations in bulk delete:', e);
         }
       }
 
-      // 3. Update class totalStudents count in Firestore
+      // 3. Update local students snapshot & class totalStudents count (targeted query instead of full scan)
+      const idSet = new Set(ids);
+      const cachedStudents = studentsChannel.getSnapshot();
+      let remainingStudents = cachedStudents ? cachedStudents.filter(s => !idSet.has(s.id)) : null;
+
       if (classId) {
         try {
-          const stdSnap = await getDocs(collection(db, 'students'));
-          const remainingCount = stdSnap.docs.filter(d => {
-            const s = d.data();
-            return s.classId === classId || (options?.className && s.className && s.className.trim().toLowerCase() === options.className.trim().toLowerCase());
-          }).length;
+          let remainingCount: number;
+          if (remainingStudents) {
+            remainingCount = remainingStudents.filter(s =>
+              s.classId === classId ||
+              (options?.className && s.className && s.className.trim().toLowerCase() === options.className.trim().toLowerCase())
+            ).length;
+          } else {
+            const snap = await getDocs(query(collection(db, 'students'), where('classId', '==', classId)));
+            recordFirestoreRead('homeroom:students', Math.max(1, snap.size));
+            remainingCount = snap.size;
+          }
           await setDoc(doc(db, 'classes', classId), { totalStudents: remainingCount }, { merge: true });
+          recordFirestoreWrite('homeroom:classes', 1);
+          const cachedClasses = classesChannel.getSnapshot();
+          if (cachedClasses) {
+            const nextClasses = cachedClasses.map(c => c.id === classId ? { ...c, totalStudents: remainingCount } : c);
+            safeStorage.setItem(HOMEROOM_CACHE_KEYS.CLASSES, nextClasses);
+            classesChannel.publish(nextClasses);
+          }
         } catch (e) {
           console.warn('Error updating class student count after bulk delete:', e);
         }
       }
-      studentsChannel.invalidate(true);
-      classesChannel.invalidate(true);
-      recordsChannel.invalidate(true);
-      evaluationsChannel.invalidate(true);
-      teacherAssessmentsChannel.invalidate(true);
+
+      if (remainingStudents) {
+        safeStorage.setItem(HOMEROOM_CACHE_KEYS.STUDENTS, remainingStudents);
+        studentsChannel.publish(remainingStudents);
+      } else {
+        studentsChannel.invalidate(true);
+      }
+      recordsChannel.invalidate(false);
+      evaluationsChannel.invalidate(false);
+      teacherAssessmentsChannel.invalidate(false);
+      reportFirestoreSuccess();
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, 'students_bulk');
       throw err;
@@ -1031,7 +1042,6 @@ export const homeroomService = {
       }
 
       const now = new Date().toISOString();
-      // Batch write up to 400 items per batch
       for (let i = 0; i < rankedStudents.length; i += 400) {
         const batch = writeBatch(db);
         const chunk = rankedStudents.slice(i, i + 400);
@@ -1047,9 +1057,9 @@ export const homeroomService = {
           batch.set(studentRef, sanitize(updates), { merge: true });
         });
         await batch.commit();
+        recordFirestoreWrite('homeroom:students', chunk.length);
       }
 
-      // Also persist the sort configuration and last timestamp on the class document if classId exists
       if (classId) {
         try {
           const classRef = doc(db, 'classes', classId);
@@ -1057,13 +1067,36 @@ export const homeroomService = {
             preferredSortMode: sortMode,
             lastAbcRankedAt: now
           }, { merge: true });
-        } catch (e) {
+          recordFirestoreWrite('homeroom:classes', 1);
+        } catch {
           // Non-critical if class doc doesn't exist
         }
       }
 
-      studentsChannel.invalidate(true);
-      classesChannel.invalidate(true);
+      // Update cached students directly instead of forcing a 1,236-doc re-read
+      const rankMap = new Map(rankedStudents.map(r => [r.id, r]));
+      const cachedStudents = studentsChannel.getSnapshot();
+      if (cachedStudents) {
+        const nextStudents = sortStudentsList(
+          cachedStudents.map(s => {
+            const r = rankMap.get(s.id);
+            if (!r) return s;
+            return {
+              ...s,
+              stt: r.stt,
+              sortOrder: r.sortOrder !== undefined ? r.sortOrder : r.stt,
+              xepLoaiABC: r.xepLoaiABC,
+              xep_loai_abc: r.xep_loai_abc || r.xepLoaiABC,
+              updatedAt: now
+            };
+          })
+        );
+        safeStorage.setItem(HOMEROOM_CACHE_KEYS.STUDENTS, nextStudents);
+        studentsChannel.publish(nextStudents);
+      } else {
+        studentsChannel.invalidate(true);
+      }
+      reportFirestoreSuccess();
       return { success: true, count: rankedStudents.length };
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, 'students_save_abc_ranking');
@@ -1073,21 +1106,34 @@ export const homeroomService = {
 
   async syncAllClassStudentCounts() {
     try {
-      const clsSnap = await getDocs(collection(db, 'classes'));
-      const stdSnap = await getDocs(collection(db, 'students'));
-      const students = stdSnap.docs.map(d => ({ id: d.id, ...d.data() } as Student));
+      const classesList = classesChannel.getSnapshot() ?? (await classesChannel.refresh(false)) ?? [];
+      const students = studentsChannel.getSnapshot() ?? (await studentsChannel.refresh(false)) ?? [];
+      if (classesList.length === 0) return;
 
-      for (const cDoc of clsSnap.docs) {
-        const clsData = cDoc.data() as ClassInfo;
-        const count = students.filter(s => 
-          s.classId === cDoc.id || 
+      const batch = writeBatch(db);
+      let changedCount = 0;
+      const updatedClasses = classesList.map(clsData => {
+        const count = students.filter(s =>
+          s.classId === clsData.id ||
           (s.className && clsData.name && s.className.trim().toLowerCase() === clsData.name.trim().toLowerCase())
         ).length;
         if (clsData.totalStudents !== count) {
-          await updateDoc(cDoc.ref, { totalStudents: count });
+          batch.update(doc(db, 'classes', clsData.id), { totalStudents: count });
+          changedCount++;
+          return { ...clsData, totalStudents: count };
         }
+        return clsData;
+      });
+
+      if (changedCount > 0) {
+        await batch.commit();
+        recordFirestoreWrite('homeroom:classes', changedCount);
+        safeStorage.setItem(HOMEROOM_CACHE_KEYS.CLASSES, updatedClasses);
+        classesChannel.publish(updatedClasses);
+        reportFirestoreSuccess();
       }
     } catch (err) {
+      reportFirestoreError(err, 'homeroom.syncAllClassStudentCounts');
       console.error('Error syncing class student counts:', err);
     }
   },
@@ -1099,24 +1145,29 @@ export const homeroomService = {
     try {
       if (!classId && !options?.className) return { deletedCount: 0 };
 
-      // 1. Get ALL student documents in 'students' collection matching classId OR className
-      const stdSnap = await getDocs(collection(db, 'students'));
-      const matchingDocs = stdSnap.docs.filter(d => {
-        const s = d.data() as Student;
-        if (classId && s.classId === classId) return true;
-        if (options?.className && s.className && s.className.trim().toLowerCase() === options.className.trim().toLowerCase()) return true;
-        return false;
-      });
+      // 1. Targeted query for students of this class ONLY (avoids scanning all ~1,236 students)
+      const matchingDocsMap = new Map<string, any>();
+      if (classId) {
+        const snapById = await getDocs(query(collection(db, 'students'), where('classId', '==', classId)));
+        recordFirestoreRead('homeroom:students', Math.max(1, snapById.size));
+        snapById.docs.forEach(d => matchingDocsMap.set(d.id, d));
+      }
+      if (options?.className) {
+        const snapByName = await getDocs(query(collection(db, 'students'), where('className', '==', options.className.trim())));
+        recordFirestoreRead('homeroom:students', Math.max(1, snapByName.size));
+        snapByName.docs.forEach(d => matchingDocsMap.set(d.id, d));
+      }
+      const matchingDocs = Array.from(matchingDocsMap.values());
+      const studentIdSet = new Set(matchingDocs.map(d => d.id));
 
-      const studentIds = matchingDocs.map(d => d.id);
-      const studentIdSet = new Set(studentIds);
-
-      // 2. Batch-delete all matching student documents
+      // 2. Batch-delete matching student documents
       if (matchingDocs.length > 0) {
         for (let i = 0; i < matchingDocs.length; i += 400) {
           const batch = writeBatch(db);
-          matchingDocs.slice(i, i + 400).forEach(d => batch.delete(d.ref));
+          const chunk = matchingDocs.slice(i, i + 400);
+          chunk.forEach(d => batch.delete(d.ref));
           await batch.commit();
+          recordFirestoreWrite('homeroom:students', chunk.length);
         }
       }
 
@@ -1124,97 +1175,62 @@ export const homeroomService = {
       if (classId) {
         try {
           await setDoc(doc(db, 'classes', classId), { totalStudents: 0 }, { merge: true });
+          recordFirestoreWrite('homeroom:classes', 1);
         } catch (e) {
           console.warn('Could not reset class totalStudents count:', e);
         }
       }
 
-      // 4. Clean up related conduct records, evaluations, teacher assessments, youth violations if enabled
-      if (options?.deleteRecordsAndAssessments !== false) {
-        const targetClassNameLower = options?.className ? options.className.trim().toLowerCase() : '';
-
-        // Conduct records
-        try {
-          const recSnap = await getDocs(collection(db, 'conduct_records'));
-          const recDocsToDelete = recSnap.docs.filter(d => {
-            const r = d.data();
-            const matchClass = (classId && r.classId === classId) || (targetClassNameLower && r.className && r.className.trim().toLowerCase() === targetClassNameLower);
-            const matchStudent = r.studentId && studentIdSet.has(r.studentId);
-            const matchYear = !options?.schoolYear || !r.schoolYear || r.schoolYear === options.schoolYear;
-            return (matchClass || matchStudent) && matchYear;
-          });
-          for (let i = 0; i < recDocsToDelete.length; i += 400) {
-            const batch = writeBatch(db);
-            recDocsToDelete.slice(i, i + 400).forEach(d => batch.delete(d.ref));
-            await batch.commit();
+      // 4. Clean up related collections using targeted `where('classId', '==', classId)` queries
+      if (options?.deleteRecordsAndAssessments !== false && classId) {
+        const relatedCollections = [
+          'conduct_records',
+          'conduct_evaluations',
+          'teacher_assessments',
+          'youth_discipline_violations'
+        ];
+        for (const colName of relatedCollections) {
+          try {
+            const snap = await getDocs(query(collection(db, colName), where('classId', '==', classId)));
+            recordFirestoreRead(`homeroom:${colName}`, Math.max(1, snap.size));
+            const docsToDelete = snap.docs.filter(d => {
+              const r = d.data();
+              return !options?.schoolYear || !r.schoolYear || r.schoolYear === options.schoolYear;
+            });
+            for (let i = 0; i < docsToDelete.length; i += 400) {
+              const batch = writeBatch(db);
+              const chunk = docsToDelete.slice(i, i + 400);
+              chunk.forEach(d => batch.delete(d.ref));
+              await batch.commit();
+              recordFirestoreWrite(`homeroom:${colName}`, chunk.length);
+            }
+          } catch (e) {
+            console.warn(`Error deleting related ${colName}:`, e);
           }
-        } catch (e) {
-          console.warn('Error deleting related conduct_records:', e);
-        }
-
-        // Conduct evaluations
-        try {
-          const evalSnap = await getDocs(collection(db, 'conduct_evaluations'));
-          const evalDocsToDelete = evalSnap.docs.filter(d => {
-            const e = d.data();
-            const matchClass = (classId && e.classId === classId) || (targetClassNameLower && e.className && e.className.trim().toLowerCase() === targetClassNameLower);
-            const matchStudent = e.studentId && studentIdSet.has(e.studentId);
-            const matchYear = !options?.schoolYear || !e.schoolYear || e.schoolYear === options.schoolYear;
-            return (matchClass || matchStudent) && matchYear;
-          });
-          for (let i = 0; i < evalDocsToDelete.length; i += 400) {
-            const batch = writeBatch(db);
-            evalDocsToDelete.slice(i, i + 400).forEach(d => batch.delete(d.ref));
-            await batch.commit();
-          }
-        } catch (e) {
-          console.warn('Error deleting related conduct_evaluations:', e);
-        }
-
-        // Teacher assessments
-        try {
-          const taSnap = await getDocs(collection(db, 'teacher_assessments'));
-          const taDocsToDelete = taSnap.docs.filter(d => {
-            const a = d.data();
-            const matchClass = (classId && a.classId === classId) || (targetClassNameLower && a.className && a.className.trim().toLowerCase() === targetClassNameLower);
-            const matchStudent = a.studentId && studentIdSet.has(a.studentId);
-            const matchYear = !options?.schoolYear || !a.schoolYear || a.schoolYear === options.schoolYear;
-            return (matchClass || matchStudent) && matchYear;
-          });
-          for (let i = 0; i < taDocsToDelete.length; i += 400) {
-            const batch = writeBatch(db);
-            taDocsToDelete.slice(i, i + 400).forEach(d => batch.delete(d.ref));
-            await batch.commit();
-          }
-        } catch (e) {
-          console.warn('Error deleting related teacher_assessments:', e);
-        }
-
-        // Youth discipline violations
-        try {
-          const ydVioSnap = await getDocs(collection(db, 'youth_discipline_violations'));
-          const ydDocsToDelete = ydVioSnap.docs.filter(d => {
-            const v = d.data();
-            const matchClass = (classId && v.classId === classId) || (targetClassNameLower && v.className && v.className.trim().toLowerCase() === targetClassNameLower);
-            const matchStudent = v.studentId && studentIdSet.has(v.studentId);
-            const matchYear = !options?.schoolYear || !v.schoolYear || v.schoolYear === options.schoolYear;
-            return (matchClass || matchStudent) && matchYear;
-          });
-          for (let i = 0; i < ydDocsToDelete.length; i += 400) {
-            const batch = writeBatch(db);
-            ydDocsToDelete.slice(i, i + 400).forEach(d => batch.delete(d.ref));
-            await batch.commit();
-          }
-        } catch (e) {
-          console.warn('Error deleting related youth_discipline_violations:', e);
         }
       }
 
-      studentsChannel.invalidate(true);
-      classesChannel.invalidate(true);
-      recordsChannel.invalidate(true);
-      evaluationsChannel.invalidate(true);
-      teacherAssessmentsChannel.invalidate(true);
+      // Update local caches cleanly without forcing unnecessary full-collection re-reads
+      const cachedStudents = studentsChannel.getSnapshot();
+      if (cachedStudents) {
+        const nextStudents = cachedStudents.filter(s => !studentIdSet.has(s.id));
+        safeStorage.setItem(HOMEROOM_CACHE_KEYS.STUDENTS, nextStudents);
+        studentsChannel.publish(nextStudents);
+      } else {
+        studentsChannel.invalidate(false);
+      }
+      const cachedClasses = classesChannel.getSnapshot();
+      if (cachedClasses && classId) {
+        const nextClasses = cachedClasses.map(c => c.id === classId ? { ...c, totalStudents: 0 } : c);
+        safeStorage.setItem(HOMEROOM_CACHE_KEYS.CLASSES, nextClasses);
+        classesChannel.publish(nextClasses);
+      } else {
+        classesChannel.invalidate(false);
+      }
+      recordsChannel.invalidate(false);
+      evaluationsChannel.invalidate(false);
+      teacherAssessmentsChannel.invalidate(false);
+      reportFirestoreSuccess();
       return { deletedCount: matchingDocs.length };
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, 'students_deleteAll');

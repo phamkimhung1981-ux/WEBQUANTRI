@@ -100,11 +100,7 @@ export default function Header({ onMenuClick, isDashboard }: HeaderProps) {
 
   const navMenuItems: { name: string; path: string; icon: any; matchPaths: string[]; moduleCode: ModuleCode }[] = [
     { name: 'Trang chủ', path: '/', icon: Home, matchPaths: ['/'], moduleCode: 'home' },
-    { name: 'Lịch công tác', path: '/calendar', icon: CalendarDays, matchPaths: ['/calendar'], moduleCode: 'calendar' },
     { name: 'CBGVNV', path: '/teachers', icon: Users, matchPaths: ['/teachers'], moduleCode: 'teachers' },
-    { name: 'KPI Giáo viên', path: '/kpi-gvnv', icon: GraduationCap, matchPaths: ['/kpi-gvnv'], moduleCode: 'kpi_gvnv' },
-    { name: 'KPI Nhân viên', path: '/kpi-nv', icon: UserCheck, matchPaths: ['/kpi-nv', '/kpi-nhan-vien', '/kpi-staff'], moduleCode: 'kpi_nv' },
-    { name: 'Thống kê', path: '/reports', icon: TrendingUp, matchPaths: ['/reports', '/analytics'], moduleCode: 'reports' },
   ];
 
   const visibleNavMenuItems = navMenuItems.filter(item => {

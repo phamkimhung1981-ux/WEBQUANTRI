@@ -86,15 +86,6 @@ export default function Dashboard() {
     shadowColor: string;
   }[] = [
     {
-      id: 'calendar',
-      title: 'LỊCH CÔNG TÁC',
-      desc: 'Lịch tuần & Sự kiện',
-      icon: Calendar,
-      route: '/calendar',
-      gradient: 'from-blue-600 to-indigo-700',
-      shadowColor: 'shadow-blue-500/30'
-    },
-    {
       id: 'school_work_schedule',
       title: 'LỊCH CÔNG VIỆC TRƯỜNG',
       desc: 'Phân công - Trực ban - Đánh giá',
@@ -111,33 +102,6 @@ export default function Dashboard() {
       route: '/department-schedule',
       gradient: 'from-sky-600 to-blue-700',
       shadowColor: 'shadow-sky-500/30'
-    },
-    {
-      id: 'kpi_cbql',
-      title: 'KPI CBQL',
-      desc: 'Đánh giá cán bộ QL',
-      icon: Award,
-      route: '/kpi-cbql',
-      gradient: 'from-blue-700 to-indigo-800',
-      shadowColor: 'shadow-blue-600/30'
-    },
-    {
-      id: 'kpi_gvnv',
-      title: 'KPI GIÁO VIÊN',
-      desc: 'Đánh giá Giáo viên',
-      icon: GraduationCap,
-      route: '/kpi-gvnv',
-      gradient: 'from-emerald-600 to-teal-700',
-      shadowColor: 'shadow-emerald-500/30'
-    },
-    {
-      id: 'kpi_nv',
-      title: 'KPI NHÂN VIÊN',
-      desc: 'Đánh giá Nhân viên hành chính',
-      icon: UserCheck,
-      route: '/kpi-nv',
-      gradient: 'from-teal-600 to-emerald-800',
-      shadowColor: 'shadow-teal-500/30'
     },
     {
       id: 'youth_discipline',
@@ -201,15 +165,6 @@ export default function Dashboard() {
       route: '/leaves',
       gradient: 'from-emerald-500 to-teal-600',
       shadowColor: 'shadow-emerald-500/30'
-    },
-    {
-      id: 'reports',
-      title: 'THỐNG KÊ',
-      desc: 'Báo cáo & Tổng hợp',
-      icon: PieChart,
-      route: '/reports',
-      gradient: 'from-teal-500 to-emerald-600',
-      shadowColor: 'shadow-teal-500/30'
     },
     {
       id: 'accounts',

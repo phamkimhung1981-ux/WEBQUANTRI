@@ -9,16 +9,10 @@ import Dashboard from './pages/Dashboard';
 
 import LeaveTracking from './pages/LeaveTracking';
 import Tasks from './pages/Tasks';
-import Reports from './pages/Reports';
 import Teachers from './pages/Teachers';
 import Departments from './pages/Departments';
-import Analytics from './pages/Analytics';
 import Settings from './pages/Settings';
 import Notifications from './pages/Notifications';
-import Calendar from './pages/Calendar';
-import KpiCbql from './pages/KpiCbql';
-import KpiTeacherStaff from './pages/KpiTeacherStaff';
-import KpiStaff from './pages/KpiStaff';
 import Homeroom from './pages/Homeroom';
 import DepartmentSchedule from './pages/DepartmentSchedule';
 import SchoolWorkSchedule from './pages/SchoolWorkSchedule';
@@ -41,7 +35,10 @@ import {
   formatSyncTimestamp,
   getQuotaManagerState,
   subscribeQuotaManager,
-  FirestoreQuotaState
+  FirestoreQuotaState,
+  getFirestoreUsageMetrics,
+  subscribeFirestoreUsage,
+  FirestoreUsageMetrics
 } from './utils/firestoreQuotaManager';
 
 function PermissionGuard({ moduleCode, children }: { moduleCode: ModuleCode; children: React.ReactNode }) {
@@ -104,21 +101,17 @@ function AppRoutes() {
   const { ensureCollectionsLoaded } = useAppContext();
   const location = useLocation();
   const [quotaState, setQuotaState] = React.useState<FirestoreQuotaState>(() => getQuotaManagerState());
+  const [usageMetrics, setUsageMetrics] = React.useState<FirestoreUsageMetrics>(() => getFirestoreUsageMetrics());
   const [dismissedErrorKey, setDismissedErrorKey] = React.useState<string | null>(null);
+  const [dismissedUsageWarning, setDismissedUsageWarning] = React.useState<boolean>(false);
 
   // Lazy-load ONLY the AppContext collections required by the active route (cached for 5 min -> 0 reads on revisit)
   React.useEffect(() => {
     if (!user?.id) return;
     const p = location.pathname.toLowerCase();
     const needed: LazyAppCollectionKey[] = [];
-    if (p.startsWith('/kpi-nv') || p.startsWith('/kpi-nhan-vien') || p.startsWith('/kpi-staff')) {
-      needed.push('kpiStaff');
-    } else if (p.startsWith('/calendar')) {
-      needed.push('calendarEvents');
-    } else if (p.startsWith('/leaves')) {
+    if (p.startsWith('/leaves')) {
       needed.push('leaveRecords', 'attendance');
-    } else if (p.startsWith('/reports') || p.startsWith('/analytics')) {
-      needed.push('reports');
     } else if (
       p.startsWith('/youth-discipline') ||
       p.startsWith('/doan-tn/nen-nep') ||
@@ -139,6 +132,15 @@ function AppRoutes() {
       setQuotaState(nextState);
       if (!nextState.quotaExceeded) {
         setDismissedErrorKey(null);
+      }
+    });
+  }, []);
+
+  React.useEffect(() => {
+    return subscribeFirestoreUsage((nextUsage) => {
+      setUsageMetrics(nextUsage);
+      if (nextUsage.warningLevel === 'normal') {
+        setDismissedUsageWarning(false);
       }
     });
   }, []);
@@ -229,15 +231,57 @@ function AppRoutes() {
           </div>
         </div>
       )}
+      {!showSyncAlert &&
+        !dismissedUsageWarning &&
+        (usageMetrics.warningLevel === 'warning' || usageMetrics.warningLevel === 'critical') && (
+          <div
+            role="status"
+            className={`mb-4 rounded-xl border px-4 py-2.5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+              usageMetrics.warningLevel === 'critical'
+                ? 'border-rose-300 bg-rose-50 text-rose-950'
+                : 'border-amber-200 bg-amber-50/90 text-amber-950'
+            }`}
+          >
+            <div className="flex items-start gap-2.5 text-xs leading-relaxed">
+              <AlertTriangle
+                size={15}
+                className={`shrink-0 mt-0.5 ${
+                  usageMetrics.warningLevel === 'critical' ? 'text-rose-600' : 'text-amber-600'
+                }`}
+              />
+              <div>
+                <p className="font-bold">
+                  {usageMetrics.warningLevel === 'critical'
+                    ? 'Cảnh báo lưu lượng truy cập Firestore sắp chạm hạn mức ngày'
+                    : 'Lưu lượng truy cập cơ sở dữ liệu Firestore hôm nay đang tăng cao'}
+                </p>
+                <p className="text-[11px] opacity-90 mt-0.5">
+                  Đọc: <strong>{usageMetrics.dailyReads.toLocaleString('vi-VN')}</strong> • Ghi:{' '}
+                  <strong>{usageMetrics.dailyWrites.toLocaleString('vi-VN')}</strong> • Tỷ lệ dùng Cache:{' '}
+                  <strong>{usageMetrics.cacheHitRate}%</strong>.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+              <a
+                href="/settings"
+                className="px-3 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-[11px] font-bold transition-colors"
+              >
+                Xem giám sát
+              </a>
+              <button
+                type="button"
+                onClick={() => setDismissedUsageWarning(true)}
+                aria-label="Đóng thông báo"
+                className="p-1 rounded-lg opacity-70 hover:opacity-100 cursor-pointer"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          </div>
+        )}
       <Routes>
         <Route path="/" element={<PermissionGuard moduleCode="home"><Dashboard /></PermissionGuard>} />
-        
-        {/* KPI Modules */}
-        <Route path="/kpi-cbql" element={<PermissionGuard moduleCode="kpi_cbql"><KpiCbql /></PermissionGuard>} />
-        <Route path="/kpi-gvnv" element={<PermissionGuard moduleCode="kpi_gvnv"><KpiTeacherStaff /></PermissionGuard>} />
-        <Route path="/kpi-nv" element={<PermissionGuard moduleCode="kpi_nv"><KpiStaff /></PermissionGuard>} />
-        <Route path="/kpi-nhan-vien" element={<PermissionGuard moduleCode="kpi_nv"><KpiStaff /></PermissionGuard>} />
-        <Route path="/kpi-staff" element={<PermissionGuard moduleCode="kpi_nv"><KpiStaff /></PermissionGuard>} />
         
         {/* Nền nếp & Đoàn Thanh niên */}
         <Route path="/youth-discipline" element={<PermissionGuard moduleCode="youth_discipline"><YouthDiscipline /></PermissionGuard>} />
@@ -267,7 +311,6 @@ function AppRoutes() {
         <Route path="/lich-cong-viec" element={<PermissionGuard moduleCode="school_work_schedule"><SchoolWorkSchedule /></PermissionGuard>} />
         <Route path="/lich-cong-viec-truong" element={<PermissionGuard moduleCode="school_work_schedule"><SchoolWorkSchedule /></PermissionGuard>} />
         <Route path="/work-schedule" element={<PermissionGuard moduleCode="school_work_schedule"><SchoolWorkSchedule /></PermissionGuard>} />
-        <Route path="/calendar" element={<PermissionGuard moduleCode="calendar"><Calendar /></PermissionGuard>} />
         <Route path="/department-schedule" element={<PermissionGuard moduleCode="department_schedule"><DepartmentSchedule /></PermissionGuard>} />
         <Route path="/department-schedules" element={<PermissionGuard moduleCode="department_schedule"><DepartmentSchedule /></PermissionGuard>} />
         <Route path="/lich-giao-viec-to" element={<PermissionGuard moduleCode="department_schedule"><DepartmentSchedule /></PermissionGuard>} />
@@ -282,9 +325,7 @@ function AppRoutes() {
         <Route path="/office-department" element={<PermissionGuard moduleCode="departments"><OfficeDepartment /></PermissionGuard>} />
         <Route path="/office-staff" element={<PermissionGuard moduleCode="departments"><OfficeDepartment /></PermissionGuard>} />
         
-        {/* Báo cáo & Tài khoản */}
-        <Route path="/reports" element={<PermissionGuard moduleCode="reports"><Reports /></PermissionGuard>} />
-        <Route path="/analytics" element={<PermissionGuard moduleCode="reports"><Analytics /></PermissionGuard>} />
+        {/* Tài khoản & Hệ thống */}
         <Route path="/accounts" element={<PermissionGuard moduleCode="accounts"><AccountManagement /></PermissionGuard>} />
         <Route path="/account-management" element={<PermissionGuard moduleCode="accounts"><AccountManagement /></PermissionGuard>} />
         <Route path="/quan-ly-tai-khoan" element={<PermissionGuard moduleCode="accounts"><AccountManagement /></PermissionGuard>} />

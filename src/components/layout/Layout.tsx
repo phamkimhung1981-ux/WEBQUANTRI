@@ -7,9 +7,6 @@ import ModuleErrorBoundary from '../ui/ModuleErrorBoundary';
 
 function getModuleTitle(pathname: string): string {
   if (pathname === '/') return 'Giao diện chính / Dashboard';
-  if (pathname.startsWith('/kpi-cbql')) return 'KPI Cán bộ Quản lý (Đánh giá CBQL / TTCM / BGH)';
-  if (pathname.startsWith('/kpi-gvnv')) return 'KPI Giáo viên (Tự đánh giá & TTCM, BGH đánh giá)';
-  if (pathname.startsWith('/kpi-nv') || pathname.startsWith('/kpi-nhan-vien') || pathname.startsWith('/kpi-staff')) return 'KPI Nhân viên (Tổ Văn phòng)';
   if (pathname.startsWith('/youth-discipline') || pathname.startsWith('/doan-tn/nen-nep-hoc-sinh') || pathname.startsWith('/nen-nep-hoc-sinh') || pathname.startsWith('/doan-thanh-nien')) return 'Đoàn TN – Nền nếp học sinh';
   if (pathname.startsWith('/homeroom') || pathname.startsWith('/cong-tac-chu-nhiem') || pathname.startsWith('/chu-nhiem')) return 'Công tác Chủ nhiệm & Quản lý Lớp';
   if (pathname.startsWith('/school-work-schedule') || pathname.startsWith('/lich-cong-viec') || pathname.startsWith('/work-schedule')) return 'Lịch công việc Trường';
@@ -17,10 +14,6 @@ function getModuleTitle(pathname: string): string {
   if (pathname.startsWith('/leaves')) return 'Quản lý Nghỉ phép';
   if (pathname.startsWith('/teachers')) return 'Quản lý CBGVNV & Phân công';
   if (pathname.startsWith('/departments')) return 'Tổ Chuyên môn';
-
-  if (pathname.startsWith('/reports')) return 'Thống kê - Báo cáo & Thi đua';
-  if (pathname.startsWith('/calendar')) return 'Lịch công tác trường';
-  if (pathname.startsWith('/analytics')) return 'Phân tích dữ liệu giáo dục';
   if (pathname.startsWith('/settings')) return 'Hệ thống & Cài đặt';
   if (pathname.startsWith('/notifications')) return 'Thông báo hệ thống';
   return 'Giao diện chức năng';

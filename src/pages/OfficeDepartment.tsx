@@ -56,8 +56,8 @@ export default function OfficeDepartment() {
 
   const isAdmin = user?.role === 'admin' || user?.role === 'ADMIN' || user?.role === 'BGH';
 
-  // Active Tab: 'roster' | 'tasks' | 'documents' | 'kpi_summary' | 'standards'
-  const [activeTab, setActiveTab] = useState<'roster' | 'tasks' | 'documents' | 'kpi_summary' | 'standards'>('roster');
+  // Active Tab: 'roster' | 'tasks' | 'documents' | 'standards'
+  const [activeTab, setActiveTab] = useState<'roster' | 'tasks' | 'documents' | 'standards'>('roster');
 
   // Staff Deletion State
   const [deletingStaff, setDeletingStaff] = useState<Teacher | null>(null);
@@ -398,7 +398,7 @@ export default function OfficeDepartment() {
       </div>
 
       {/* Overview Stat Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {/* Card 1 */}
         <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center justify-between">
           <div className="space-y-1">
@@ -442,20 +442,6 @@ export default function OfficeDepartment() {
             <FileText size={22} />
           </div>
         </div>
-
-        {/* Card 4 */}
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center justify-between">
-          <div className="space-y-1">
-            <span className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider">Xếp loại KPI Nhân viên</span>
-            <div className="text-2xl font-black text-emerald-600">Loại Tốt</div>
-            <div className="text-[11px] font-bold text-slate-500 flex items-center gap-1">
-              <Award size={12} className="text-amber-500" /> Đánh giá định kỳ hàng tháng
-            </div>
-          </div>
-          <div className="w-12 h-12 rounded-2xl bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-600">
-            <Award size={22} />
-          </div>
-        </div>
       </div>
 
       {/* Main Tabs Navigation */}
@@ -494,18 +480,6 @@ export default function OfficeDepartment() {
         >
           <FileText size={16} />
           <span>QUẢN LÝ CÔNG VĂN ({documents.length})</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('kpi_summary')}
-          className={`px-4 py-2.5 rounded-xl transition-all flex items-center gap-2 cursor-pointer ${
-            activeTab === 'kpi_summary'
-              ? 'bg-blue-600 text-white shadow-md'
-              : 'text-slate-600 hover:bg-slate-100'
-          }`}
-        >
-          <Award size={16} />
-          <span>TỔNG HỢP KPI NHÂN VIÊN</span>
         </button>
 
         <button
@@ -650,13 +624,6 @@ export default function OfficeDepartment() {
                         </span>
                       </td>
                       <td className="p-3.5 text-right space-x-1.5">
-                        <button
-                          onClick={() => navigate('/kpi-nv')}
-                          className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1 text-[11px]"
-                          title="Đánh giá KPI Nhân viên"
-                        >
-                          <Award size={13} /> KPI
-                        </button>
                         {isAdmin && (
                           <>
                             <button
@@ -974,59 +941,7 @@ export default function OfficeDepartment() {
         </div>
       )}
 
-      {/* TAB 4: TỔNG HỢP KPI NHÂN VIÊN */}
-      {activeTab === 'kpi_summary' && (
-        <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 space-y-5">
-          <div className="flex justify-between items-center">
-            <div>
-              <h3 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
-                <Award className="text-blue-600" size={18} />
-                BẢNG TỔNG HỢP KPI VÀ XẾP LOẠI THI ĐƯA TỔ VĂN PHÒNG
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5">Đánh giá theo chuẩn 100 điểm dành cho Nhân viên hành chính THPT Sơn Lương</p>
-            </div>
-
-            <button
-              onClick={() => navigate('/kpi-nv')}
-              className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-md transition-all flex items-center gap-1.5 cursor-pointer"
-            >
-              <ExternalLink size={15} />
-              <span>SỔ ĐÁNH GIÁ KPI NHÂN VIÊN</span>
-            </button>
-          </div>
-
-          <div className="bg-blue-50/70 border border-blue-200 rounded-2xl p-5 space-y-3">
-            <h4 className="font-extrabold text-blue-900 text-sm flex items-center gap-2">
-              <Sparkles size={16} className="text-blue-600" />
-              QUY TRÌNH CHẤM ĐIỂM KPI TỔ VĂN PHÒNG (KHỐI NHÂN VIÊN)
-            </h4>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-              <div className="bg-white p-3.5 rounded-xl border border-blue-100 shadow-2xs space-y-1">
-                <span className="font-extrabold text-blue-800">1. Tự đánh giá (Tháng)</span>
-                <p className="text-slate-600 leading-relaxed">
-                  Cán bộ, nhân viên Kế toán, Văn thư, Y tế, Thư viện, CNTT, Bảo vệ tự chấm điểm theo khung tiêu chí công việc ban hành.
-                </p>
-              </div>
-
-              <div className="bg-white p-3.5 rounded-xl border border-blue-100 shadow-2xs space-y-1">
-                <span className="font-extrabold text-blue-800">2. Tổ trưởng duyệt</span>
-                <p className="text-slate-600 leading-relaxed">
-                  Tổ trưởng Tổ Văn phòng rà soát minh chứng, chấm điểm thẩm định và xếp loại dự kiến.
-                </p>
-              </div>
-
-              <div className="bg-white p-3.5 rounded-xl border border-blue-100 shadow-2xs space-y-1">
-                <span className="font-extrabold text-blue-800">3. Ban Giám hiệu phê duyệt</span>
-                <p className="text-slate-600 leading-relaxed">
-                  Hiệu trưởng / Phó Hiệu trưởng phê duyệt chính thức kết quả thi đua và ban hành quyết định khen thưởng.
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* TAB 5: TIÊU CHUẨN VỊ TRÍ VIỆC LÀM */}
+      {/* TAB 4: TIÊU CHUẨN VỊ TRÍ VIỆC LÀM */}
       {activeTab === 'standards' && (
         <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 space-y-5">
           <div>

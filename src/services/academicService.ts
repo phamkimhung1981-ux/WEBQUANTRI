@@ -1,17 +1,22 @@
 import {
   collection,
   doc,
-  getDoc,
   getDocs,
   setDoc,
-  deleteDoc,
-  query,
-  where
+  deleteDoc
 } from 'firebase/firestore';
-import { db, auth } from '../lib/firebase';
+import { db } from '../lib/firebase';
 import { safeLocalStorageSet } from '../utils/envUtils';
-import { Student, ClassInfo } from '../types/homeroom';
-import { StudentAcademicRecord, SubjectScore, SemesterType, ClassAcademicSummary } from '../types/academic';
+import { ClassInfo } from '../types/homeroom';
+import { StudentAcademicRecord, SemesterType, ClassAcademicSummary } from '../types/academic';
+import {
+  cachedFirestoreFetch,
+  getCachedFirestoreValue,
+  setCachedFirestoreValue,
+  recordFirestoreWrite,
+  reportFirestoreError,
+  reportFirestoreSuccess
+} from '../utils/firestoreQuotaManager';
 
 export const DEFAULT_SUBJECTS = [
   { id: 'toan', name: 'Toán học' },
@@ -32,6 +37,7 @@ const COLLECTIONS = {
 };
 
 const CACHE_KEY = 'academic_records_cache_v1';
+const ACADEMIC_TTL_MS = 5 * 60 * 1000; // 5 minutes TTL
 
 const academicMemoryCache = new Map<string, string>();
 
@@ -45,7 +51,7 @@ const safeStorage = {
         const raw = window.localStorage.getItem(key);
         if (raw !== null) academicMemoryCache.set(key, raw);
         return raw;
-      } catch (e) {
+      } catch {
         return null;
       }
     }
@@ -57,6 +63,17 @@ const safeStorage = {
   }
 };
 
+function readLocalAcademicRecords(): StudentAcademicRecord[] {
+  const cached = safeStorage.getItem(CACHE_KEY);
+  if (!cached) return [];
+  try {
+    const parsed = JSON.parse(cached);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 const normalizeYear = (y?: string): string => {
   if (!y) return '2026-2027';
   return y.replace(/[\u2010-\u2015]/g, '-').trim();
@@ -64,53 +81,52 @@ const normalizeYear = (y?: string): string => {
 
 export const academicService = {
   async getRecords(schoolYear?: string, semester?: SemesterType, classId?: string): Promise<StudentAcademicRecord[]> {
-    let list: StudentAcademicRecord[] = [];
-    const cached = safeStorage.getItem(CACHE_KEY);
-    if (cached) {
-      try {
-        list = JSON.parse(cached);
-      } catch (err) {}
-    }
+    let list: StudentAcademicRecord[] = readLocalAcademicRecords();
 
     try {
-      const fetchPromise = async () => {
-        const snap = await getDocs(collection(db, COLLECTIONS.ACADEMIC_RECORDS));
-        if (!snap.empty) {
-          const freshList = snap.docs.map(d => d.data() as StudentAcademicRecord);
-          safeStorage.setItem(CACHE_KEY, JSON.stringify(freshList));
-          return freshList;
+      list = await cachedFirestoreFetch<StudentAcademicRecord[]>(
+        'academic:studentRecords',
+        ACADEMIC_TTL_MS,
+        async () => {
+          const snap = await getDocs(collection(db, COLLECTIONS.ACADEMIC_RECORDS));
+          if (!snap.empty) {
+            const freshList = snap.docs.map(d => ({ id: d.id, ...d.data() } as StudentAcademicRecord));
+            safeStorage.setItem(CACHE_KEY, JSON.stringify(freshList));
+            return freshList;
+          }
+          return readLocalAcademicRecords();
+        },
+        {
+          fallback: () => readLocalAcademicRecords()
         }
-        return list;
-      };
-      const timeoutPromise = new Promise<StudentAcademicRecord[]>((resolve) => setTimeout(() => resolve(list), 1200));
-      list = await Promise.race([fetchPromise(), timeoutPromise]);
+      );
     } catch (e) {
       console.warn('Cannot fetch academic records from Firestore, using cache:', e);
     }
 
+    let filtered = [...list];
     if (schoolYear && schoolYear !== 'All') {
       const normY = normalizeYear(schoolYear);
-      list = list.filter(r => normalizeYear(r.schoolYear) === normY);
+      filtered = filtered.filter(r => normalizeYear(r.schoolYear) === normY);
     }
     if (semester && semester !== ('All' as any)) {
-      list = list.filter(r => r.semester === semester);
+      filtered = filtered.filter(r => r.semester === semester);
     }
     if (classId && classId !== 'All') {
-      list = list.filter(r => r.classId === classId || r.className === classId);
+      filtered = filtered.filter(r => r.classId === classId || r.className === classId);
     }
 
-    return list;
+    return filtered;
   },
 
   async saveRecord(record: StudentAcademicRecord): Promise<StudentAcademicRecord> {
     const id = record.id || `acad_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
-    
+
     // Calculate overall average & rank
     const subjVals = Object.values(record.subjects || {});
     let totalScore = 0;
     let count = 0;
     subjVals.forEach(s => {
-      // compute avg per subject if oral, 15m, 45m, sem
       const scores = [s.oralScore, s.test15Min, s.test45Min, s.semesterScore].filter(v => v !== undefined && !isNaN(v as number)) as number[];
       if (scores.length > 0) {
         const avg = scores.reduce((a, b) => a + b, 0) / scores.length;
@@ -133,18 +149,24 @@ export const academicService = {
 
     try {
       await setDoc(doc(db, COLLECTIONS.ACADEMIC_RECORDS, id), payload, { merge: true });
+      recordFirestoreWrite('academic', 1);
+      reportFirestoreSuccess();
     } catch (e) {
+      reportFirestoreError(e, 'academic.saveRecord');
       console.warn('Firestore saveRecord error:', e);
     }
 
-    // Update cache
-    const current = await this.getRecords();
+    // Update TTL cache + localStorage directly (0 extra Firestore reads!)
+    const current = [
+      ...(getCachedFirestoreValue<StudentAcademicRecord[]>('academic:studentRecords', true) ?? readLocalAcademicRecords())
+    ];
     const idx = current.findIndex(r => r.id === id);
     if (idx >= 0) {
       current[idx] = payload;
     } else {
       current.unshift(payload);
     }
+    setCachedFirestoreValue('academic:studentRecords', current, ACADEMIC_TTL_MS);
     safeStorage.setItem(CACHE_KEY, JSON.stringify(current));
 
     return payload;
@@ -153,11 +175,18 @@ export const academicService = {
   async deleteRecord(id: string): Promise<void> {
     try {
       await deleteDoc(doc(db, COLLECTIONS.ACADEMIC_RECORDS, id));
+      recordFirestoreWrite('academic', 1);
+      reportFirestoreSuccess();
     } catch (e) {
+      reportFirestoreError(e, 'academic.deleteRecord');
       console.warn('Firestore deleteRecord error:', e);
     }
-    const current = await this.getRecords();
+
+    // Update TTL cache + localStorage directly (0 extra Firestore reads!)
+    const current =
+      getCachedFirestoreValue<StudentAcademicRecord[]>('academic:studentRecords', true) ?? readLocalAcademicRecords();
     const filtered = current.filter(r => r.id !== id);
+    setCachedFirestoreValue('academic:studentRecords', filtered, ACADEMIC_TTL_MS);
     safeStorage.setItem(CACHE_KEY, JSON.stringify(filtered));
   },
 
@@ -168,7 +197,7 @@ export const academicService = {
     return classes.map(cls => {
       const classRecs = records.filter(r => r.classId === cls.id || r.className === cls.name);
       const totalStudents = Math.max(cls.totalStudents || 40, classRecs.length);
-      
+
       let excellent = 0;
       let good = 0;
       let pass = 0;
