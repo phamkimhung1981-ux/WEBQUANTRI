@@ -16,12 +16,13 @@ export interface ClassAcademicEmulationRecord {
   goodMarks: number; // Lượt học sinh đạt điểm 8, 9, 10 (cộng 2đ/lượt)
   badMarks: number; // Lượt học sinh có điểm dưới 5 (trừ 2đ/lượt)
   disorderlyStudents?: number; // Số học sinh mất trật tự giờ truy bài (trừ 1đ/học sinh)
+  movementBonusPoints?: number; // Điểm thưởng các phong trào (cộng trực tiếp vào điểm cộng)
 
   // Chi tiết điểm cộng
   bonusGoodMarks?: number; // goodMarks * 2
   bonusGoodDays?: number; // goodDays * 10
   bonusGoodWeeks?: number; // goodWeeks * 20
-  bonusPoints?: number; // Tổng điểm cộng
+  bonusPoints?: number; // Tổng điểm cộng (bao gồm điểm thưởng các phong trào)
 
   // Chi tiết điểm trừ
   deductFairLessons?: number; // fairLessons * 1
@@ -130,6 +131,7 @@ export interface MonthlyEmulationSummary {
   totalGoodMarks: number;
   totalBadMarks: number;
   totalDisorderlyStudents: number;
+  totalMovementBonusPoints?: number;
   totalBonusPoints: number;
   totalDeductionPoints: number;
 }

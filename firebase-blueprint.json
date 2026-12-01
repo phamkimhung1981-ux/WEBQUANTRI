@@ -103,12 +103,45 @@
         "timestamp": { "type": "string" }
       },
       "required": ["id", "schoolYear", "monthNumber", "action", "performedByName", "timestamp"]
+    },
+    "academic_emulation_records": {
+      "title": "Academic Emulation Record",
+      "description": "Bản ghi theo dõi thi đua học tập theo tuần của từng lớp",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "schoolYear": { "type": "string" },
+        "weekNumber": { "type": "number" },
+        "monthNumber": { "type": "number" },
+        "classId": { "type": "string" },
+        "className": { "type": "string" },
+        "goodLessons": { "type": "number" },
+        "fairLessons": { "type": "number" },
+        "avgLessons": { "type": "number" },
+        "weakLessons": { "type": "number" },
+        "goodDays": { "type": "number" },
+        "goodWeeks": { "type": "number" },
+        "goodMarks": { "type": "number" },
+        "badMarks": { "type": "number" },
+        "disorderlyStudents": { "type": "number" },
+        "movementBonusPoints": { "type": "number" },
+        "bonusPoints": { "type": "number" },
+        "deductionPoints": { "type": "number" },
+        "totalScore": { "type": "number" },
+        "classification": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "schoolYear", "weekNumber", "classId", "className"]
     }
   },
   "firestore": {
     "/facility_damage_reports/{reportId}": {
       "schema": "facility_damage_reports",
       "description": "Classroom facility damage reports"
+    },
+    "/academic_emulation_records/{recordId}": {
+      "schema": "academic_emulation_records",
+      "description": "Weekly academic emulation records per class including movementBonusPoints"
     },
     "/monthly_emulation_bonuses/{bonusId}": {
       "schema": "monthly_emulation_bonuses",

@@ -851,9 +851,9 @@ export default function AcademicTrackingPage() {
   };
 
   const handleExportEmulationExcel = () => {
-    let csv = "\uFEFFSTT,Lớp,Giờ Tốt,Giờ Khá (-1đ),Giờ Tb (-3đ),Giờ Yếu (-5đ),Ngày học tốt (+10đ),Tuần học tốt (+20đ),Điểm tốt 8-10 (+2đ),Điểm kém <5 (-2đ),Mất trật tự truy bài (-1đ),Điểm cộng tổng,Điểm trừ tổng,Tổng điểm thi đua,Xếp loại\n";
+    let csv = "\uFEFFSTT,Lớp,Giờ Tốt,Giờ Khá (-1đ),Giờ Tb (-3đ),Giờ Yếu (-5đ),Ngày học tốt (+10đ),Tuần học tốt (+20đ),Điểm tốt 8-10 (+2đ),Điểm kém <5 (-2đ),Mất trật tự truy bài (-1đ),Điểm thưởng các phong trào,Điểm cộng tổng,Điểm trừ tổng,Tổng điểm thi đua,Xếp loại\n";
     sortedEmulationRecords.forEach((r, idx) => {
-      csv += `"${idx + 1}","${r.className}","${r.goodLessons}","${r.fairLessons}","${r.avgLessons}","${r.weakLessons}","${r.goodDays || 0}","${r.goodWeeks || 0}","${r.goodMarks || 0}","${r.badMarks || 0}","${r.disorderlyStudents || 0}","+${r.bonusPoints || 0}","-${r.deductionPoints || 0}","${r.totalScore ?? 0}","${r.classification || 'Đạt'}"\n`;
+      csv += `"${idx + 1}","${r.className}","${r.goodLessons}","${r.fairLessons}","${r.avgLessons}","${r.weakLessons}","${r.goodDays || 0}","${r.goodWeeks || 0}","${r.goodMarks || 0}","${r.badMarks || 0}","${r.disorderlyStudents || 0}","${r.movementBonusPoints || 0}","+${r.bonusPoints || 0}","-${r.deductionPoints || 0}","${r.totalScore ?? 0}","${r.classification || 'Đạt'}"\n`;
     });
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -878,6 +878,7 @@ export default function AcademicTrackingPage() {
         <td style="text-align:center; font-weight:bold; color:#047857;">${r.goodMarks || 0}</td>
         <td style="text-align:center; font-weight:bold; color:#b91c1c;">${r.badMarks || 0}</td>
         <td style="text-align:center; font-weight:bold; color:#b91c1c;">${r.disorderlyStudents || 0}</td>
+        <td style="text-align:center; font-weight:bold; color:#b45309;">+${r.movementBonusPoints || 0}</td>
         <td style="text-align:center; font-weight:bold; color:#047857;">+${r.bonusPoints || 0}</td>
         <td style="text-align:center; font-weight:bold; color:#b91c1c;">-${r.deductionPoints || 0}</td>
         <td style="text-align:center; font-weight:bold; font-size:14px; color:#1e3a8a;">${r.totalScore ?? 0}</td>
@@ -914,6 +915,7 @@ export default function AcademicTrackingPage() {
               <th rowspan="2">Điểm tốt 8-10 (+2đ)</th>
               <th rowspan="2">Điểm kém <5 (-2đ)</th>
               <th rowspan="2">Mất trật tự truy bài (-1đ)</th>
+              <th rowspan="2">Điểm thưởng các phong trào</th>
               <th rowspan="2">Điểm cộng</th>
               <th rowspan="2">Điểm trừ</th>
               <th rowspan="2">Tổng điểm đạt được</th>
@@ -936,7 +938,7 @@ export default function AcademicTrackingPage() {
           <p>- Giờ tốt: 0đ (không cộng, không trừ; điều kiện ngày/tuần tốt).</p>
           <p>- Giờ khá: -1đ/giờ | Giờ TB: -3đ/giờ | Giờ yếu: -5đ/giờ | Học sinh điểm dưới 5: -2đ/lượt.</p>
           <p>- Mất trật tự giờ truy bài: -1đ/học sinh.</p>
-          <p>- Điểm 8, 9, 10: +2đ/lượt | Ngày học tốt (100% giờ tốt): +10đ/ngày | Tuần học tốt (100% giờ tốt, không có giờ khá/tb/yếu): +20đ/tuần.</p>
+          <p>- Điểm 8, 9, 10: +2đ/lượt | Ngày học tốt (100% giờ tốt): +10đ/ngày | Tuần học tốt (100% giờ tốt, không có giờ khá/tb/yếu): +20đ/tuần | Điểm thưởng các phong trào: cộng trực tiếp.</p>
           <p>- Tổng điểm đạt được = Điểm cộng - Điểm trừ.</p>
         </div>
       </body>
@@ -994,7 +996,7 @@ export default function AcademicTrackingPage() {
 
   const handleExportMonthlyExcel = () => {
     const weekHeaders = activeWeeksForMonth.map(w => `Tuần ${w}`).join(',');
-    let csv = `\uFEFFSTT,Lớp,${weekHeaders},Tổng điểm các tuần,Số tuần tính,Điểm bình quân tháng,Xếp loại,Xếp hạng,Tổng giờ Tốt,Tổng giờ Khá,Tổng giờ Tb,Tổng giờ Yếu,Tổng ngày tốt,Tổng tuần tốt,Tổng điểm 8-10,Tổng điểm <5,Tổng điểm cộng,Tổng điểm trừ\n`;
+    let csv = `\uFEFFSTT,Lớp,${weekHeaders},Tổng điểm các tuần,Số tuần tính,Điểm bình quân tháng,Xếp loại,Xếp hạng,Tổng giờ Tốt,Tổng giờ Khá,Tổng giờ Tb,Tổng giờ Yếu,Tổng ngày tốt,Tổng tuần tốt,Tổng điểm 8-10,Tổng điểm <5,Tổng điểm thưởng phong trào,Tổng điểm cộng,Tổng điểm trừ\n`;
 
     monthlySummaries.forEach((s, idx) => {
       const weekScoresStr = activeWeeksForMonth.map(w => {
@@ -1002,7 +1004,7 @@ export default function AcademicTrackingPage() {
         return (found && found.hasRecord) ? found.score : '--';
       }).join(',');
 
-      csv += `"${idx + 1}","${s.className}",${weekScoresStr},"${s.totalScore}","${s.weekCount}","${s.averageScore}","${s.classification}","${s.rank}","${s.totalGoodLessons}","${s.totalFairLessons}","${s.totalAvgLessons}","${s.totalWeakLessons}","${s.totalGoodDays}","${s.totalGoodWeeks}","${s.totalGoodMarks}","${s.totalBadMarks}","+${s.totalBonusPoints}","-${s.totalDeductionPoints}"\n`;
+      csv += `"${idx + 1}","${s.className}",${weekScoresStr},"${s.totalScore}","${s.weekCount}","${s.averageScore}","${s.classification}","${s.rank}","${s.totalGoodLessons}","${s.totalFairLessons}","${s.totalAvgLessons}","${s.totalWeakLessons}","${s.totalGoodDays}","${s.totalGoodWeeks}","${s.totalGoodMarks}","${s.totalBadMarks}","${s.totalMovementBonusPoints || 0}","+${s.totalBonusPoints}","-${s.totalDeductionPoints}"\n`;
     });
 
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -1575,9 +1577,13 @@ export default function AcademicTrackingPage() {
                     <div>Mất trật tự truy bài</div>
                     <div className="text-[10px] font-normal text-rose-700 normal-case">(-1đ/học sinh)</div>
                   </th>
-                  <th rowSpan={2} className="sticky top-0 z-30 bg-emerald-100 py-3 px-3 border-r border-slate-300 min-w-[150px] text-emerald-950">
+                  <th rowSpan={2} className="sticky top-0 z-30 bg-amber-50 py-3 px-2 border-r border-slate-300 min-w-[105px] text-amber-950">
+                    <div>Điểm thưởng các phong trào</div>
+                    <div className="text-[10px] font-normal text-amber-700 normal-case">(+điểm trực tiếp)</div>
+                  </th>
+                  <th rowSpan={2} className="sticky top-0 z-30 bg-emerald-100 py-3 px-3 border-r border-slate-300 min-w-[155px] text-emerald-950">
                     <div>Điểm cộng</div>
-                    <div className="text-[10px] font-medium text-emerald-800 normal-case">(Điểm 8-10, Ngày tốt, Tuần tốt)</div>
+                    <div className="text-[10px] font-medium text-emerald-800 normal-case">(Điểm 8-10, Ngày/Tuần tốt, Phong trào)</div>
                   </th>
                   <th rowSpan={2} className="sticky top-0 z-30 bg-rose-100 py-3 px-3 border-r border-slate-300 min-w-[160px] text-rose-950">
                     <div>Điểm trừ</div>
@@ -1596,7 +1602,7 @@ export default function AcademicTrackingPage() {
               <tbody className="divide-y divide-slate-300 bg-white">
                 {sortedEmulationRecords.length === 0 ? (
                   <tr>
-                    <td colSpan={15} className="py-12 text-center text-slate-400 italic">
+                    <td colSpan={16} className="py-12 text-center text-slate-400 italic">
                       Chưa có dữ liệu thi đua cho tuần này.
                     </td>
                   </tr>
@@ -1688,6 +1694,15 @@ export default function AcademicTrackingPage() {
                           className="w-14 sm:w-16 text-center font-bold bg-slate-50 hover:bg-white focus:bg-white focus:ring-2 focus:ring-rose-500 border border-slate-200 rounded py-1 outline-none text-xs text-rose-600 disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
                         />
                       </td>
+                      {/* Điểm thưởng các phong trào */}
+                      <td className="py-2 px-1 border-r border-slate-300 bg-amber-50/25">
+                        <TableNumberInput
+                          value={r.movementBonusPoints ?? 0}
+                          disabled={isWeekLocked || (!isAdmin && !moduleCanEdit)}
+                          onChange={val => handleUpdateEmulationField(r.classId, 'movementBonusPoints', val)}
+                          className="w-14 sm:w-16 text-center font-bold bg-amber-50/70 hover:bg-white focus:bg-white focus:ring-2 focus:ring-amber-500 border border-amber-200 rounded py-1 outline-none text-xs text-amber-800 disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
+                        />
+                      </td>
 
                       {/* Điểm cộng */}
                       <td className="py-2 px-3 border-r border-slate-300 font-black text-emerald-700 bg-emerald-50/30">
@@ -1705,6 +1720,10 @@ export default function AcademicTrackingPage() {
                             <div className="flex justify-between">
                               <span className="text-slate-500">• Tuần tốt:</span>
                               <span className="font-bold text-blue-700">+{r.bonusGoodWeeks || 0}đ</span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span className="text-slate-500">• Phong trào:</span>
+                              <span className="font-bold text-amber-700">+{r.movementBonusPoints || 0}đ</span>
                             </div>
                           </div>
                         )}
@@ -2014,6 +2033,9 @@ export default function AcademicTrackingPage() {
                         <th rowSpan={2} className="py-2 px-2 border-r border-slate-300 bg-rose-100 text-rose-950 font-bold">
                           Truy bài (-1đ)
                         </th>
+                        <th rowSpan={2} className="py-2 px-2 border-r border-slate-300 bg-amber-50 text-amber-900 font-bold">
+                          Thưởng phong trào
+                        </th>
                         <th rowSpan={2} className="py-2 px-2 border-r border-slate-300 bg-emerald-100/60 text-emerald-900 font-black">
                           Tổng điểm cộng
                         </th>
@@ -2143,6 +2165,7 @@ export default function AcademicTrackingPage() {
                             <td className="py-2 px-1 border-r border-slate-300 font-bold text-emerald-700">{s.totalGoodMarks}</td>
                             <td className="py-2 px-1 border-r border-slate-300 font-bold text-rose-700">{s.totalBadMarks}</td>
                             <td className="py-2 px-1 border-r border-slate-300 font-bold text-rose-700">{s.totalDisorderlyStudents || 0}</td>
+                            <td className="py-2 px-1.5 border-r border-slate-300 font-black text-amber-700 bg-amber-50/30">+{s.totalMovementBonusPoints || 0}đ</td>
                             <td className="py-2 px-2 border-r border-slate-300 font-black text-emerald-700 bg-emerald-50/20">+{s.totalBonusPoints}đ</td>
                             <td className="py-2 px-2 border-r border-slate-300 font-black text-rose-700 bg-rose-50/20">-{s.totalDeductionPoints}đ</td>
                           </>
@@ -2722,6 +2745,7 @@ export default function AcademicTrackingPage() {
                     <th className="py-2 px-2 border-r border-slate-200 text-emerald-700">Điểm 8-10 (+2đ)</th>
                     <th className="py-2 px-2 border-r border-slate-200 text-rose-700">Điểm &lt;5 (-2đ)</th>
                     <th className="py-2 px-2 border-r border-slate-200 text-rose-700 bg-rose-50/50">Truy bài (-1đ)</th>
+                    <th className="py-2 px-2 border-r border-slate-200 text-amber-800 bg-amber-50/70">Thưởng phong trào</th>
                     <th className="py-2 px-2 border-r border-slate-200 text-emerald-700 bg-emerald-50/50">Điểm cộng</th>
                     <th className="py-2 px-2 border-r border-slate-200 text-rose-700 bg-rose-50/50">Điểm trừ</th>
                     <th className="py-2 px-2.5 border-r border-slate-200 bg-amber-50 font-black text-blue-950">Tổng điểm</th>
@@ -2736,7 +2760,7 @@ export default function AcademicTrackingPage() {
                       return (
                         <tr key={w} className="bg-slate-50/60 text-slate-400 italic">
                           <td className="py-2 px-2 font-bold text-slate-600 border-r border-slate-200">Tuần {w}</td>
-                          <td colSpan={12} className="py-2 px-2 border-r border-slate-200 text-center">Chưa có bản ghi thi đua cho tuần này</td>
+                          <td colSpan={13} className="py-2 px-2 border-r border-slate-200 text-center">Chưa có bản ghi thi đua cho tuần này</td>
                           <td className="py-2 px-2 text-center">
                             <button
                               type="button"
@@ -2765,6 +2789,7 @@ export default function AcademicTrackingPage() {
                         <td className="py-2.5 px-2 border-r border-slate-200 font-bold text-emerald-700">{rec.goodMarks || 0}</td>
                         <td className="py-2.5 px-2 border-r border-slate-200 font-bold text-rose-700">{rec.badMarks || 0}</td>
                         <td className="py-2.5 px-2 border-r border-slate-200 font-bold text-rose-700">{rec.disorderlyStudents || 0}</td>
+                        <td className="py-2.5 px-2 border-r border-slate-200 font-black text-amber-700 bg-amber-50/30">+{rec.movementBonusPoints || 0}đ</td>
                         <td className="py-2.5 px-2 border-r border-slate-200 font-black text-emerald-700 bg-emerald-50/30">+{rec.bonusPoints || 0}đ</td>
                         <td className="py-2.5 px-2 border-r border-slate-200 font-black text-rose-700 bg-rose-50/30">-{rec.deductionPoints || 0}đ</td>
                         <td className="py-2.5 px-2.5 border-r border-slate-200 font-black text-blue-900 bg-amber-50/60 text-sm">{rec.totalScore} đ</td>
@@ -2807,6 +2832,7 @@ export default function AcademicTrackingPage() {
                     <td className="py-2.5 px-2 border-r border-slate-300 text-emerald-700">{selectedClassForMonthDetail.totalGoodMarks}</td>
                     <td className="py-2.5 px-2 border-r border-slate-300 text-rose-700">{selectedClassForMonthDetail.totalBadMarks}</td>
                     <td className="py-2.5 px-2 border-r border-slate-300 text-rose-700">{selectedClassForMonthDetail.totalDisorderlyStudents || 0}</td>
+                    <td className="py-2.5 px-2 border-r border-slate-300 text-amber-700">+{selectedClassForMonthDetail.totalMovementBonusPoints || 0}đ</td>
                     <td className="py-2.5 px-2 border-r border-slate-300 text-emerald-700">+{selectedClassForMonthDetail.totalBonusPoints}đ</td>
                     <td className="py-2.5 px-2 border-r border-slate-300 text-rose-700">-{selectedClassForMonthDetail.totalDeductionPoints}đ</td>
                     <td className="py-2.5 px-2.5 border-r border-slate-300 text-blue-900 text-base">{selectedClassForMonthDetail.totalScore} đ</td>

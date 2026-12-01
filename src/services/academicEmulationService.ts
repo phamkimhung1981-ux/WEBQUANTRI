@@ -282,12 +282,13 @@ export function computeEmulationRecord(
   const goodMarks = Math.max(0, Math.floor(Number(record.goodMarks) || 0));
   const badMarks = Math.max(0, Math.floor(Number(record.badMarks) || 0));
   const disorderlyStudents = Math.max(0, Math.floor(Number(record.disorderlyStudents) || 0));
+  const movementBonusPoints = Math.max(0, Math.min(1000, Math.floor(Number(record.movementBonusPoints) || 0)));
 
-  // Điểm cộng (giữ nguyên 100% công thức hiện hành)
+  // Điểm cộng (bao gồm điểm thưởng các phong trào)
   const bonusGoodMarks = goodMarks * (config.pointPerGoodMark ?? 2);
   const bonusGoodDays = goodDays * (config.pointPerGoodDay ?? 10);
   const bonusGoodWeeks = goodWeeks * (config.pointPerGoodWeek ?? 20);
-  const bonusPoints = bonusGoodMarks + bonusGoodDays + bonusGoodWeeks;
+  const bonusPoints = bonusGoodMarks + bonusGoodDays + bonusGoodWeeks + movementBonusPoints;
 
   // Điểm trừ (giữ nguyên 100% công thức hiện hành)
   const deductFairLessons = fairLessons * Math.abs(config.pointPerFairLesson ?? 1);
@@ -339,6 +340,7 @@ export function computeEmulationRecord(
     goodMarks,
     badMarks,
     disorderlyStudents,
+    movementBonusPoints,
     bonusGoodMarks,
     bonusGoodDays,
     bonusGoodWeeks,
@@ -657,6 +659,7 @@ export const academicEmulationService = {
             goodMarks: 0,
             badMarks: 0,
             disorderlyStudents: 0,
+            movementBonusPoints: 0,
             updatedAt: ''
           },
           config,
@@ -908,6 +911,7 @@ export const academicEmulationService = {
       let totalGoodMarks = 0;
       let totalBadMarks = 0;
       let totalDisorderlyStudents = 0;
+      let totalMovementBonusPoints = 0;
       let totalBonusPoints = 0;
       let totalDeductionPoints = 0;
 
@@ -932,6 +936,7 @@ export const academicEmulationService = {
           totalGoodMarks += found.goodMarks || 0;
           totalBadMarks += found.badMarks || 0;
           totalDisorderlyStudents += found.disorderlyStudents || 0;
+          totalMovementBonusPoints += found.movementBonusPoints || 0;
           totalBonusPoints += found.bonusPoints || 0;
           totalDeductionPoints += found.deductionPoints || 0;
         } else {
@@ -973,6 +978,7 @@ export const academicEmulationService = {
         totalGoodMarks,
         totalBadMarks,
         totalDisorderlyStudents,
+        totalMovementBonusPoints,
         totalBonusPoints,
         totalDeductionPoints
       };
