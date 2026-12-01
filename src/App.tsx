@@ -21,6 +21,7 @@ import YouthDutySchedule from './pages/YouthDutySchedule';
 import OfficeDepartment from './pages/OfficeDepartment';
 import FacilityDamagePage from './pages/FacilityDamage';
 import AcademicTrackingPage from './pages/AcademicTracking';
+import CombinedEmulation from './pages/CombinedEmulation';
 import AccountManagement from './pages/AccountManagement';
 import { usePermission } from './hooks/usePermission';
 import { ModuleCode } from './types/permission';
@@ -300,6 +301,10 @@ function AppRoutes() {
         <Route path="/academic-tracking" element={<PermissionGuard moduleCode="academic_tracking"><AcademicTrackingPage /></PermissionGuard>} />
         <Route path="/hoc-tap" element={<PermissionGuard moduleCode="academic_tracking"><AcademicTrackingPage /></PermissionGuard>} />
         <Route path="/theo-doi-hoc-tap" element={<PermissionGuard moduleCode="academic_tracking"><AcademicTrackingPage /></PermissionGuard>} />
+        <Route path="/emulation-summary" element={<PermissionGuard moduleCode="combined_emulation"><CombinedEmulation /></PermissionGuard>} />
+        <Route path="/ket-qua-thi-dua" element={<PermissionGuard moduleCode="combined_emulation"><CombinedEmulation /></PermissionGuard>} />
+        <Route path="/xep-loai-thi-dua" element={<PermissionGuard moduleCode="combined_emulation"><CombinedEmulation /></PermissionGuard>} />
+        <Route path="/thi-dua-tong-hop" element={<PermissionGuard moduleCode="combined_emulation"><CombinedEmulation /></PermissionGuard>} />
         
         {/* CSVC & Lịch công tác */}
         <Route path="/facility-damage" element={<PermissionGuard moduleCode="facility_damage"><FacilityDamagePage /></PermissionGuard>} />

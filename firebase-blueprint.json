@@ -52,12 +52,75 @@
         "schoolYear": { "type": "string" }
       },
       "required": ["id", "name", "grade"]
+    },
+    "monthly_emulation_bonuses": {
+      "title": "Monthly Emulation Bonus",
+      "description": "Điểm thưởng cuối tháng tách biệt cho từng lớp trong module Kết quả xếp loại thi đua tổng hợp",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "schoolYear": { "type": "string" },
+        "monthNumber": { "type": "number" },
+        "classId": { "type": "string" },
+        "className": { "type": "string" },
+        "bonusPoints": { "type": "number" },
+        "reason": { "type": "string" },
+        "note": { "type": "string" },
+        "enteredByUid": { "type": "string" },
+        "enteredByName": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "schoolYear", "monthNumber", "classId", "bonusPoints", "enteredByName", "updatedAt"]
+    },
+    "monthly_emulation_locks": {
+      "title": "Monthly Emulation Lock",
+      "description": "Trạng thái khóa kết quả thi đua tổng hợp theo tháng",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "schoolYear": { "type": "string" },
+        "monthNumber": { "type": "number" },
+        "isLocked": { "type": "boolean" },
+        "lockedByName": { "type": "string" },
+        "unlockedByName": { "type": "string" },
+        "unlockReason": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "schoolYear", "monthNumber", "isLocked", "updatedAt"]
+    },
+    "monthly_emulation_bonus_logs": {
+      "title": "Monthly Emulation Bonus Log",
+      "description": "Nhật ký lịch sử nhập/điều chỉnh điểm thưởng và khóa/mở khóa tháng",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "schoolYear": { "type": "string" },
+        "monthNumber": { "type": "number" },
+        "classId": { "type": "string" },
+        "className": { "type": "string" },
+        "action": { "type": "string" },
+        "performedByName": { "type": "string" },
+        "timestamp": { "type": "string" }
+      },
+      "required": ["id", "schoolYear", "monthNumber", "action", "performedByName", "timestamp"]
     }
   },
   "firestore": {
     "/facility_damage_reports/{reportId}": {
       "schema": "facility_damage_reports",
       "description": "Classroom facility damage reports"
+    },
+    "/monthly_emulation_bonuses/{bonusId}": {
+      "schema": "monthly_emulation_bonuses",
+      "description": "Separate monthly bonus point records per class and month"
+    },
+    "/monthly_emulation_locks/{lockId}": {
+      "schema": "monthly_emulation_locks",
+      "description": "Monthly lock state for combined emulation results"
+    },
+    "/monthly_emulation_bonus_logs/{logId}": {
+      "schema": "monthly_emulation_bonus_logs",
+      "description": "Audit logs of monthly bonus edits and month lock/unlock actions"
     }
   }
 }

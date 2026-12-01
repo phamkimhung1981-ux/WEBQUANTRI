@@ -45,6 +45,21 @@ export const DEFAULT_SYSTEM_MODULES: SystemModule[] = [
     isSystem: true
   },
   {
+    id: 'combined_emulation',
+    title: 'KẾT QUẢ THI ĐUA TỔNG HỢP',
+    desc: 'Xếp loại thi đua tổng hợp các lớp & quản lý điểm thưởng cuối tháng',
+    icon: 'Trophy',
+    route: '/emulation-summary',
+    gradient: 'from-amber-500 to-yellow-600',
+    shadowColor: 'shadow-amber-500/30',
+    order: 7,
+    enabled: true,
+    allowedRoles: ['admin', 'ADMIN', 'BGH', 'TTCM', 'GIAO_VIEN'],
+    showOnHome: true,
+    showOnSidebar: true,
+    isSystem: true
+  },
+  {
     id: 'homeroom',
     title: 'CÔNG TÁC CHỦ NHIỆM',
     desc: 'Sổ chủ nhiệm & Quản lý lớp học',

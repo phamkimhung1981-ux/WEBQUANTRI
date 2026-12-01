@@ -18,7 +18,8 @@ import {
   FileSpreadsheet,
   Briefcase,
   Wrench,
-  UserCog
+  UserCog,
+  Trophy
 } from 'lucide-react';
 import { usePermission } from '../../hooks/usePermission';
 import { ModuleCode } from '../../types/permission';
@@ -40,6 +41,7 @@ export default function Sidebar({ isOpen, setIsOpen, hideOnDesktop = false }: Si
     { name: 'Đoàn TN - Nền nếp HS', href: '/youth-discipline', icon: ShieldAlert, moduleCode: 'youth_discipline' },
     { name: 'Lịch trực Đoàn TN', href: '/youth-duty-schedule', icon: CalendarDays, moduleCode: 'youth_duty_schedule' },
     { name: 'Theo dõi học tập', href: '/academic-tracking', icon: BookOpen, moduleCode: 'academic_tracking' },
+    { name: 'Kết quả thi đua tổng hợp', href: '/emulation-summary', icon: Trophy, moduleCode: 'combined_emulation' },
     { name: 'Công tác chủ nhiệm', href: '/homeroom', icon: Users, moduleCode: 'homeroom' },
     { name: 'Báo hỏng CSVC', href: '/facility-damage', icon: Wrench, moduleCode: 'facility_damage' },
     { name: 'Quản lý CBGVNV', href: '/teachers', icon: GraduationCap, moduleCode: 'teachers' },

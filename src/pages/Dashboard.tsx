@@ -21,7 +21,8 @@ import {
   UserCheck,
   Wrench,
   UserCog,
-  Plane
+  Plane,
+  Trophy
 } from 'lucide-react';
 import { useAppContext } from '../store/AppContext';
 import { useAuth } from '../store/AuthContext';
@@ -129,6 +130,15 @@ export default function Dashboard() {
       route: '/academic-tracking',
       gradient: 'from-violet-600 to-purple-700',
       shadowColor: 'shadow-violet-500/30'
+    },
+    {
+      id: 'combined_emulation',
+      title: 'THI ĐUA TỔNG HỢP',
+      desc: 'Xếp loại lớp & điểm thưởng tháng',
+      icon: Trophy,
+      route: '/emulation-summary',
+      gradient: 'from-amber-500 to-yellow-600',
+      shadowColor: 'shadow-amber-500/30'
     },
     {
       id: 'teachers',
@@ -308,7 +318,7 @@ export default function Dashboard() {
         <div className="max-w-7xl mx-auto">
           <div 
             id="main-modules-grid"
-            className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-10 gap-2 sm:gap-2.5"
+            className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-11 gap-2 sm:gap-2.5"
           >
             {visibleModules.map((mod) => {
               const Icon = mod.icon;

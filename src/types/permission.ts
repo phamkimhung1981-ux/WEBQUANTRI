@@ -11,6 +11,7 @@ export type ModuleCode =
   | 'youth_discipline'
   | 'youth_duty_schedule'
   | 'academic_tracking'
+  | 'combined_emulation'
   | 'facility_damage'
   | 'leaves'
   | 'accounts';
@@ -146,9 +147,10 @@ export const SYSTEM_MODULES_LIST: ModuleMeta[] = [
   { code: 'youth_discipline', title: '8. Đoàn Thanh niên – Nền nếp HS', shortDesc: 'Chấm điểm thi đua, ghi nhận học sinh vi phạm', route: '/youth-discipline', category: 'CONG_TAC_HOC_SINH' },
   { code: 'youth_duty_schedule', title: '9. Lịch trực Đoàn TN', shortDesc: 'Phân công trực ban nền nếp xung kích', route: '/youth-duty-schedule', category: 'CONG_TAC_HOC_SINH' },
   { code: 'academic_tracking', title: '10. Theo dõi học tập', shortDesc: 'Điểm số thi đua học tập các lớp tuần/tháng', route: '/academic-tracking', category: 'CONG_TAC_HOC_SINH' },
-  { code: 'facility_damage', title: '11. Báo hỏng CSVC', shortDesc: 'Báo cáo hư hỏng thiết bị, cơ sở vật chất', route: '/facility-damage', category: 'QUAN_TRI' },
-  { code: 'leaves', title: '12. Quản lý nghỉ phép', shortDesc: 'Đơn nghỉ phép, theo dõi nghỉ phép CBGVNV', route: '/leaves', category: 'QUAN_TRI' },
-  { code: 'accounts', title: '13. Quản lý tài khoản & Phân quyền', shortDesc: 'Cấp phát tài khoản, phân quyền ma trận 7 cấp', route: '/accounts', category: 'QUAN_TRI' },
+  { code: 'combined_emulation', title: '11. Kết quả xếp loại thi đua tổng hợp', shortDesc: 'Tổng hợp điểm nền nếp, học tập & điểm thưởng cuối tháng các lớp', route: '/emulation-summary', category: 'CONG_TAC_HOC_SINH' },
+  { code: 'facility_damage', title: '12. Báo hỏng CSVC', shortDesc: 'Báo cáo hư hỏng thiết bị, cơ sở vật chất', route: '/facility-damage', category: 'QUAN_TRI' },
+  { code: 'leaves', title: '13. Quản lý nghỉ phép', shortDesc: 'Đơn nghỉ phép, theo dõi nghỉ phép CBGVNV', route: '/leaves', category: 'QUAN_TRI' },
+  { code: 'accounts', title: '14. Quản lý tài khoản & Phân quyền', shortDesc: 'Cấp phát tài khoản, phân quyền ma trận 7 cấp', route: '/accounts', category: 'QUAN_TRI' },
 ];
 
 export const ACTION_LABELS: Record<PermissionAction, { label: string; desc: string }> = {
@@ -208,6 +210,7 @@ export const DEFAULT_ROLE_GROUPS: Record<RoleGroupCode, RoleGroupConfig> = {
       youth_discipline: { view: true, create: true, edit: true, delete: false, approve: true, export: true, lock: true },
       youth_duty_schedule: { view: true, create: true, edit: true, delete: false, approve: true, export: true, lock: true },
       academic_tracking: { view: true, create: true, edit: true, delete: false, approve: true, export: true, lock: true },
+      combined_emulation: { view: true, create: true, edit: true, delete: false, approve: true, export: true, lock: true },
       facility_damage: { view: true, create: true, edit: true, delete: false, approve: true, export: true, lock: true },
       leaves: { view: true, create: true, edit: true, delete: true, approve: true, export: true, lock: true },
       accounts: { view: false, create: false, edit: false, delete: false, approve: false, export: false, lock: false },
@@ -231,6 +234,7 @@ export const DEFAULT_ROLE_GROUPS: Record<RoleGroupCode, RoleGroupConfig> = {
       youth_discipline: { view: true, create: false, edit: false, delete: false, approve: false, export: true, lock: false },
       youth_duty_schedule: { view: true, create: false, edit: false, delete: false, approve: false, export: true, lock: false },
       academic_tracking: { view: false, create: false, edit: false, delete: false, approve: false, export: false, lock: false },
+      combined_emulation: { view: true, create: false, edit: false, delete: false, approve: false, export: true, lock: false },
       facility_damage: { view: true, create: true, edit: true, delete: false, approve: false, export: true, lock: false },
       leaves: { view: true, create: true, edit: true, delete: false, approve: true, export: true, lock: false },
       accounts: { view: false, create: false, edit: false, delete: false, approve: false, export: false, lock: false },
@@ -254,6 +258,7 @@ export const DEFAULT_ROLE_GROUPS: Record<RoleGroupCode, RoleGroupConfig> = {
       youth_discipline: { view: false, create: false, edit: false, delete: false, approve: false, export: false, lock: false },
       youth_duty_schedule: { view: false, create: false, edit: false, delete: false, approve: false, export: false, lock: false },
       academic_tracking: { view: false, create: false, edit: false, delete: false, approve: false, export: false, lock: false },
+      combined_emulation: { view: false, create: false, edit: false, delete: false, approve: false, export: false, lock: false },
       facility_damage: { view: false, create: false, edit: false, delete: false, approve: false, export: false, lock: false },
       leaves: { view: false, create: false, edit: false, delete: false, approve: false, export: false, lock: false },
       accounts: { view: false, create: false, edit: false, delete: false, approve: false, export: false, lock: false },
@@ -277,6 +282,7 @@ export const DEFAULT_ROLE_GROUPS: Record<RoleGroupCode, RoleGroupConfig> = {
       youth_discipline: { view: true, create: true, edit: false, delete: false, approve: false, export: true, lock: false },
       youth_duty_schedule: { view: true, create: false, edit: false, delete: false, approve: false, export: false, lock: false },
       academic_tracking: { view: true, create: true, edit: true, delete: false, approve: false, export: true, lock: false },
+      combined_emulation: { view: true, create: false, edit: false, delete: false, approve: false, export: true, lock: false },
       facility_damage: { view: true, create: true, edit: true, delete: false, approve: false, export: false, lock: false },
       leaves: { view: true, create: true, edit: true, delete: false, approve: false, export: false, lock: false },
       accounts: { view: false, create: false, edit: false, delete: false, approve: false, export: false, lock: false },
@@ -300,6 +306,7 @@ export const DEFAULT_ROLE_GROUPS: Record<RoleGroupCode, RoleGroupConfig> = {
       youth_discipline: { view: true, create: true, edit: true, delete: true, approve: true, export: true, lock: true },
       youth_duty_schedule: { view: true, create: true, edit: true, delete: true, approve: true, export: true, lock: true },
       academic_tracking: { view: true, create: true, edit: true, delete: true, approve: true, export: true, lock: true },
+      combined_emulation: { view: true, create: false, edit: false, delete: false, approve: false, export: true, lock: false },
       facility_damage: { view: true, create: true, edit: true, delete: false, approve: false, export: true, lock: false },
       leaves: { view: true, create: true, edit: true, delete: false, approve: false, export: false, lock: false },
       accounts: { view: false, create: false, edit: false, delete: false, approve: false, export: false, lock: false },
@@ -323,6 +330,7 @@ export const DEFAULT_ROLE_GROUPS: Record<RoleGroupCode, RoleGroupConfig> = {
       youth_discipline: { view: false, create: false, edit: false, delete: false, approve: false, export: false, lock: false },
       youth_duty_schedule: { view: false, create: false, edit: false, delete: false, approve: false, export: false, lock: false },
       academic_tracking: { view: false, create: false, edit: false, delete: false, approve: false, export: false, lock: false },
+      combined_emulation: { view: false, create: false, edit: false, delete: false, approve: false, export: false, lock: false },
       facility_damage: { view: true, create: true, edit: false, delete: false, approve: false, export: false, lock: false },
       leaves: { view: true, create: true, edit: true, delete: false, approve: false, export: false, lock: false },
       accounts: { view: false, create: false, edit: false, delete: false, approve: false, export: false, lock: false },

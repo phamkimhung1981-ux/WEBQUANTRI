@@ -98,6 +98,7 @@ export function normalizeUsageModuleKey(rawKey: string): string {
   if (k.startsWith('schoolWork')) return 'Lịch công việc trường';
   if (k.startsWith('deptSchedule')) return 'Lịch giao việc tổ CM';
   if (k.startsWith('academic')) return 'Theo dõi học tập';
+  if (k.startsWith('combinedEmulation')) return 'Kết quả thi đua tổng hợp';
   if (k.startsWith('classification')) return 'Xếp loại & Thi đua';
   if (k.startsWith('office')) return 'Tổ Văn phòng';
   if (k.startsWith('facility')) return 'Báo hỏng CSVC';

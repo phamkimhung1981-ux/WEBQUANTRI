@@ -8,6 +8,8 @@ import ModuleErrorBoundary from '../ui/ModuleErrorBoundary';
 function getModuleTitle(pathname: string): string {
   if (pathname === '/') return 'Giao diện chính / Dashboard';
   if (pathname.startsWith('/youth-discipline') || pathname.startsWith('/doan-tn/nen-nep-hoc-sinh') || pathname.startsWith('/nen-nep-hoc-sinh') || pathname.startsWith('/doan-thanh-nien')) return 'Đoàn TN – Nền nếp học sinh';
+  if (pathname.startsWith('/academic-tracking') || pathname.startsWith('/hoc-tap') || pathname.startsWith('/theo-doi-hoc-tap')) return 'Theo dõi học tập';
+  if (pathname.startsWith('/emulation-summary') || pathname.startsWith('/ket-qua-thi-dua') || pathname.startsWith('/xep-loai-thi-dua') || pathname.startsWith('/thi-dua-tong-hop')) return 'Kết quả xếp loại thi đua tổng hợp các lớp';
   if (pathname.startsWith('/homeroom') || pathname.startsWith('/cong-tac-chu-nhiem') || pathname.startsWith('/chu-nhiem')) return 'Công tác Chủ nhiệm & Quản lý Lớp';
   if (pathname.startsWith('/school-work-schedule') || pathname.startsWith('/lich-cong-viec') || pathname.startsWith('/work-schedule')) return 'Lịch công việc Trường';
   if (pathname.startsWith('/department-schedule') || pathname.startsWith('/department-schedules') || pathname.startsWith('/lich-giao-viec-to') || pathname.startsWith('/lich-to-chuyen-mon')) return 'Lịch giao việc Tổ Chuyên môn';
