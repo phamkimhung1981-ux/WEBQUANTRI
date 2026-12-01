@@ -20,7 +20,10 @@ import {
   PeriodCombinedRow,
   SCHOOL_YEAR_MONTHS,
   SEMESTER_1_MONTHS,
-  SEMESTER_2_MONTHS
+  SEMESTER_2_MONTHS,
+  WeeklyCombinedRow,
+  WeeklyCombinedStats,
+  WeeklyDisplayRange
 } from '../types/combinedEmulation';
 import { ClassInfo } from '../types/homeroom';
 import { formatScoreDisplay, roundScore2 } from '../services/combinedEmulationService';
@@ -426,6 +429,292 @@ export async function exportMonthlyCombinedToWord(
   const a = document.createElement('a');
   a.href = url;
   a.download = `Ket_qua_thi_dua_tong_hop_Thang_${monthNumber}_${schoolYear.replace(/[^0-9]/g, '_')}.docx`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function formatCurrentExportDate(): string {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()} (${pad(now.getHours())}:${pad(now.getMinutes())})`;
+}
+
+function getWeeklyStatusLabel(row: WeeklyCombinedRow): string {
+  if (row.dataStatus === 'complete') return 'Đủ dữ liệu';
+  if (row.dataStatus === 'missing_academic') return 'Chưa có điểm học tập';
+  if (row.dataStatus === 'missing_discipline') return 'Chưa có điểm nền nếp';
+  return 'Chưa có dữ liệu';
+}
+
+export function exportWeeklyCombinedToExcel(
+  rows: WeeklyCombinedRow[],
+  weekRange: WeeklyDisplayRange,
+  schoolYear: string,
+  stats?: WeeklyCombinedStats
+) {
+  const wb = XLSX.utils.book_new();
+  const exportedAt = formatCurrentExportDate();
+
+  const headerRows: (string | number)[][] = [
+    ['TRƯỜNG THPT SƠN LƯƠNG'],
+    [`BẢNG TỔNG HỢP KẾT QUẢ THI ĐUA CÁC LỚP – ${weekRange.weekLabel.toUpperCase()} (NĂM HỌC ${schoolYear})`],
+    [`Thời gian áp dụng: ${weekRange.fullRangeText}`],
+    [
+      `Công thức: Điểm tổng hợp tuần = (Điểm nền nếp tuần + Điểm học tập tuần) / 2 (Tỷ trọng 50% – 50%, không cộng điểm thưởng cuối tháng)`
+    ],
+    [
+      `Ngày xuất báo cáo: ${exportedAt}${
+        stats
+          ? ` • Đã có đủ dữ liệu: ${stats.completeCount}/${stats.totalClasses} lớp • Chưa có đủ dữ liệu: ${stats.missingCount} lớp`
+          : ''
+      }`
+    ],
+    [],
+    [
+      'STT',
+      'Lớp',
+      'GVCN',
+      'Điểm nền nếp tuần',
+      'Số lỗi vi phạm',
+      'Điểm học tập tuần',
+      'Điểm bình quân',
+      'Thứ hạng',
+      'Xếp loại',
+      'Trạng thái dữ liệu'
+    ]
+  ];
+
+  const dataRows = rows.map((r, idx) => [
+    idx + 1,
+    r.className,
+    r.homeroomTeacherName || '',
+    r.disciplineScore !== null ? r.disciplineScore : 'Chưa có dữ liệu',
+    r.hasDisciplineData ? r.disciplineViolationCount : '—',
+    r.academicScore !== null ? r.academicScore : 'Chưa có dữ liệu',
+    r.averageScore !== null ? r.averageScore : 'Chưa đủ dữ liệu',
+    r.rank !== null ? r.rank : '—',
+    r.classification || 'Chưa có dữ liệu',
+    getWeeklyStatusLabel(r)
+  ]);
+
+  const ws = XLSX.utils.aoa_to_sheet([...headerRows, ...dataRows]);
+  ws['!cols'] = [
+    { wch: 6 },
+    { wch: 10 },
+    { wch: 24 },
+    { wch: 18 },
+    { wch: 15 },
+    { wch: 18 },
+    { wch: 16 },
+    { wch: 11 },
+    { wch: 16 },
+    { wch: 24 }
+  ];
+
+  const safeWeekPad = String(weekRange.weekNumber).padStart(2, '0');
+  XLSX.utils.book_append_sheet(wb, ws, `ThiDua_Tuan_${safeWeekPad}`);
+  XLSX.writeFile(
+    wb,
+    `Ket_qua_thi_dua_Tuan_${safeWeekPad}_${schoolYear.replace(/[^0-9]/g, '_')}.xlsx`
+  );
+}
+
+export async function exportWeeklyCombinedToWord(
+  rows: WeeklyCombinedRow[],
+  weekRange: WeeklyDisplayRange,
+  schoolYear: string,
+  signerName: string = 'BAN GIÁM HIỆU'
+) {
+  const exportedAt = formatCurrentExportDate();
+  const cellBorders = {
+    top: { style: BorderStyle.SINGLE, size: 1, color: 'CBD5E1' },
+    bottom: { style: BorderStyle.SINGLE, size: 1, color: 'CBD5E1' },
+    left: { style: BorderStyle.SINGLE, size: 1, color: 'CBD5E1' },
+    right: { style: BorderStyle.SINGLE, size: 1, color: 'CBD5E1' }
+  };
+
+  const makeHeaderCell = (text: string) =>
+    new TableCell({
+      borders: cellBorders,
+      shading: { fill: 'EFF6FF', type: ShadingType.CLEAR },
+      children: [
+        new Paragraph({
+          alignment: AlignmentType.CENTER,
+          children: [new TextRun({ text, bold: true, size: 19, font: 'Times New Roman' })]
+        })
+      ]
+    });
+
+  const makeDataCell = (
+    text: string,
+    align: (typeof AlignmentType)[keyof typeof AlignmentType] = AlignmentType.CENTER,
+    bold = false,
+    italics = false
+  ) =>
+    new TableCell({
+      borders: cellBorders,
+      children: [
+        new Paragraph({
+          alignment: align,
+          children: [new TextRun({ text, bold, italics, size: 19, font: 'Times New Roman' })]
+        })
+      ]
+    });
+
+  const headers = [
+    'STT',
+    'Lớp',
+    'Điểm nền nếp tuần',
+    'Điểm học tập tuần',
+    'Điểm bình quân',
+    'Thứ hạng',
+    'Xếp loại',
+    'Ghi chú'
+  ];
+
+  const tableRows: TableRow[] = [
+    new TableRow({
+      tableHeader: true,
+      children: headers.map(h => makeHeaderCell(h))
+    }),
+    ...rows.map(
+      (r, idx) =>
+        new TableRow({
+          children: [
+            makeDataCell(String(idx + 1)),
+            makeDataCell(r.className, AlignmentType.CENTER, true),
+            makeDataCell(
+              r.disciplineScore !== null ? formatScoreDisplay(r.disciplineScore) : 'Chưa có dữ liệu',
+              AlignmentType.CENTER,
+              false,
+              r.disciplineScore === null
+            ),
+            makeDataCell(
+              r.academicScore !== null ? formatScoreDisplay(r.academicScore) : 'Chưa có dữ liệu',
+              AlignmentType.CENTER,
+              false,
+              r.academicScore === null
+            ),
+            makeDataCell(
+              r.averageScore !== null ? formatScoreDisplay(r.averageScore) : 'Chưa đủ dữ liệu',
+              AlignmentType.CENTER,
+              r.averageScore !== null,
+              r.averageScore === null
+            ),
+            makeDataCell(
+              r.rank !== null ? String(r.rank) : '—',
+              AlignmentType.CENTER,
+              r.rank !== null
+            ),
+            makeDataCell(
+              r.classification || 'Chưa có dữ liệu',
+              AlignmentType.CENTER,
+              Boolean(r.classification),
+              !r.classification
+            ),
+            makeDataCell(
+              r.hasCompleteData
+                ? `${r.disciplineViolationCount} lỗi nền nếp`
+                : getWeeklyStatusLabel(r),
+              AlignmentType.LEFT,
+              false,
+              !r.hasCompleteData
+            )
+          ]
+        })
+    )
+  ];
+
+  const docObj = new Document({
+    sections: [
+      {
+        children: [
+          new Paragraph({
+            alignment: AlignmentType.CENTER,
+            children: [
+              new TextRun({
+                text: 'TRƯỜNG THPT SƠN LƯƠNG',
+                bold: true,
+                size: 24,
+                font: 'Times New Roman'
+              })
+            ]
+          }),
+          new Paragraph({
+            alignment: AlignmentType.CENTER,
+            spacing: { before: 120, after: 60 },
+            children: [
+              new TextRun({
+                text: `KẾT QUẢ TỔNG HỢP THI ĐUA CÁC LỚP – ${weekRange.weekLabel.toUpperCase()}`,
+                bold: true,
+                size: 26,
+                font: 'Times New Roman'
+              })
+            ]
+          }),
+          new Paragraph({
+            alignment: AlignmentType.CENTER,
+            spacing: { after: 60 },
+            children: [
+              new TextRun({
+                text: `Năm học ${schoolYear} • Thời gian: ${weekRange.fullRangeText}`,
+                bold: true,
+                size: 21,
+                font: 'Times New Roman'
+              })
+            ]
+          }),
+          new Paragraph({
+            alignment: AlignmentType.CENTER,
+            spacing: { after: 180 },
+            children: [
+              new TextRun({
+                text: `Công thức: Điểm tổng hợp tuần = (Điểm nền nếp tuần + Điểm học tập tuần) / 2 • Ngày xuất báo cáo: ${exportedAt}`,
+                italics: true,
+                size: 19,
+                font: 'Times New Roman'
+              })
+            ]
+          }),
+          new Table({
+            width: { size: 100, type: WidthType.PERCENTAGE },
+            rows: tableRows
+          }),
+          new Paragraph({
+            alignment: AlignmentType.RIGHT,
+            spacing: { before: 320, after: 60 },
+            children: [
+              new TextRun({
+                text: `Ngày xuất báo cáo: ${exportedAt}`,
+                italics: true,
+                size: 19,
+                font: 'Times New Roman'
+              })
+            ]
+          }),
+          new Paragraph({
+            alignment: AlignmentType.RIGHT,
+            spacing: { before: 80 },
+            children: [
+              new TextRun({
+                text: `Xác nhận của ${signerName}`,
+                bold: true,
+                size: 21,
+                font: 'Times New Roman'
+              })
+            ]
+          })
+        ]
+      }
+    ]
+  });
+
+  const safeWeekPad = String(weekRange.weekNumber).padStart(2, '0');
+  const blob = await Packer.toBlob(docObj);
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `Ket_qua_thi_dua_Tuan_${safeWeekPad}_${schoolYear.replace(/[^0-9]/g, '_')}.docx`;
   a.click();
   URL.revokeObjectURL(url);
 }

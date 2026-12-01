@@ -10,12 +10,14 @@ import {
 } from 'firebase/firestore';
 import { db, auth } from '../lib/firebase';
 import { safeLocalStorageSet } from '../utils/envUtils';
+import { addDays, format } from 'date-fns';
 import { ClassInfo, Student } from '../types/homeroom';
 import {
   YouthClassificationConfig,
   YouthDisciplineCriterion,
   YouthDisciplineSettings,
-  YouthViolationRecord
+  YouthViolationRecord,
+  YouthWeeklyLockRecord
 } from '../types/youthDiscipline';
 import {
   AcademicEmulationConfig,
@@ -29,10 +31,22 @@ import {
   MonthlyEmulationLock,
   PeriodCombinedRow,
   PeriodMonthDetailItem,
-  SCHOOL_YEAR_MONTHS
+  SCHOOL_YEAR_MONTHS,
+  WeeklyCombinedResult,
+  WeeklyCombinedRow,
+  WeeklyCombinedStats,
+  WeeklyDataStatus,
+  WeeklyDisplayRange
 } from '../types/combinedEmulation';
 import { youthDisciplineService } from './youthDisciplineService';
-import { academicEmulationService, normalizeAcademicYear } from './academicEmulationService';
+import {
+  academicEmulationService,
+  buildEmulationRecordId,
+  getMonthForSchoolWeek,
+  normalizeAcademicYear
+} from './academicEmulationService';
+import { parseViolationDateInfo } from './studentViolationService';
+import { getWeekInfoByNumber } from '../utils/schoolWeekUtils';
 import { classificationService } from './classificationService';
 import {
   cachedFirestoreFetch,
@@ -965,5 +979,365 @@ export const combinedEmulationService = {
     });
 
     return rows;
+  },
+
+  /**
+   * Trả về thông tin tuần học với khoảng thời gian đầy đủ từ Thứ Hai đến Chủ nhật.
+   */
+  getWeeklyDisplayRange(weekNumber: number, schoolYear: string): WeeklyDisplayRange {
+    const safeWeek = Math.max(1, Math.min(45, Number(weekNumber) || 1));
+    const info = getWeekInfoByNumber(safeWeek, schoolYear);
+    const monday = info.startDate;
+    const sunday = info.weekSunday || addDays(monday, 6);
+    const mondayStr = format(monday, 'dd/MM/yyyy');
+    const sundayStr = format(sunday, 'dd/MM/yyyy');
+    const mondayIso = info.startDateIso;
+    const sundayIso = info.weekSundayIso || format(sunday, 'yyyy-MM-dd');
+    const padNum = String(safeWeek).padStart(2, '0');
+    const monthNumber = getMonthForSchoolWeek(safeWeek, schoolYear);
+
+    return {
+      weekNumber: safeWeek,
+      weekLabel: `Tuần ${padNum}`,
+      mondayStr,
+      sundayStr,
+      mondayIso,
+      sundayIso,
+      fullRangeText: `Thứ Hai ${mondayStr} – Chủ nhật ${sundayStr}`,
+      shortRangeText: `${mondayStr} – ${sundayStr}`,
+      monthNumber
+    };
+  },
+
+  /**
+   * Xác định nhanh các tuần trong năm học đã có dữ liệu nguồn (Nền nếp / Học tập)
+   * từ dữ liệu đã tải sẵn trong bộ nhớ — KHÔNG phát sinh thêm truy vấn Firestore.
+   */
+  getWeekDataAvailabilityMap(params: {
+    violations: YouthViolationRecord[];
+    disciplineWeeklyLocks: Record<number, YouthWeeklyLockRecord>;
+    academicRecords: ClassAcademicEmulationRecord[];
+    schoolYear: string;
+  }): Record<number, { hasDiscipline: boolean; hasAcademic: boolean; academicClassCount: number }> {
+    const { violations, disciplineWeeklyLocks, academicRecords, schoolYear } = params;
+    const normYear = normalizeAcademicYear(schoolYear);
+    const map: Record<number, { hasDiscipline: boolean; hasAcademic: boolean; academicClassCount: number }> = {};
+
+    const ensure = (w: number) => {
+      if (!map[w]) {
+        map[w] = { hasDiscipline: false, hasAcademic: false, academicClassCount: 0 };
+      }
+      return map[w];
+    };
+
+    // 1. Tuần có khóa hoặc vi phạm nền nếp hợp lệ
+    Object.values(disciplineWeeklyLocks || {}).forEach(lock => {
+      if (lock?.isLocked && lock.weekNumber >= 1 && lock.weekNumber <= 45) {
+        ensure(Number(lock.weekNumber)).hasDiscipline = true;
+      }
+    });
+
+    (violations || []).forEach(v => {
+      if (v.status === 'TU_CHOI' || (v.status as any) === 'NHAP') return;
+      const vYear = normalizeAcademicYear(v.schoolYear);
+      if (v.schoolYear && vYear !== normYear) return;
+      const w = Number(v.weekNumber || 0);
+      if (w >= 1 && w <= 45) {
+        ensure(w).hasDiscipline = true;
+      }
+    });
+
+    // 2. Tuần có bản ghi học tập đã lưu thực tế
+    const academicClassSetByWeek = new Map<number, Set<string>>();
+    (academicRecords || []).forEach(r => {
+      const rYear = normalizeAcademicYear(r.schoolYear);
+      if (rYear !== normYear) return;
+      const w = Number(r.weekNumber || 0);
+      if (w >= 1 && w <= 45) {
+        if (!academicClassSetByWeek.has(w)) {
+          academicClassSetByWeek.set(w, new Set());
+        }
+        academicClassSetByWeek.get(w)!.add(r.classId || r.className);
+      }
+    });
+
+    academicClassSetByWeek.forEach((clsSet, w) => {
+      const entry = ensure(w);
+      entry.hasAcademic = clsSet.size > 0;
+      entry.academicClassCount = clsSet.size;
+    });
+
+    return map;
+  },
+
+  /**
+   * Tổng hợp kết quả thi đua theo TUẦN từ dữ liệu thực tế (chỉ đọc) của 2 module nguồn:
+   * - Đoàn TN – Nền nếp học sinh (`youthDisciplineService.calculateClassSummaries`)
+   * - Theo dõi học tập (`academic_emulation_records`)
+   *
+   * Công thức chuẩn:
+   *   Điểm tổng hợp tuần = (Điểm nền nếp tuần + Điểm học tập tuần) / 2
+   *   (50% Nền nếp + 50% Học tập, KHÔNG tự ý quy đổi, KHÔNG cộng điểm thưởng cuối tháng,
+   *    KHÔNG tự gán 0 hay 100 khi chưa có kết quả nguồn).
+   */
+  calculateWeeklyCombinedResults(params: {
+    classes: ClassInfo[];
+    violations: YouthViolationRecord[];
+    disciplineSettings: YouthDisciplineSettings;
+    disciplineWeeklyLocks: Record<number, YouthWeeklyLockRecord>;
+    criteria: YouthDisciplineCriterion[];
+    students: Student[];
+    academicRecords: ClassAcademicEmulationRecord[];
+    academicConfig: AcademicEmulationConfig;
+    classifications: YouthClassificationConfig[];
+    weekNumber: number;
+    schoolYear: string;
+  }): WeeklyCombinedResult {
+    const {
+      classes,
+      violations,
+      disciplineSettings,
+      disciplineWeeklyLocks,
+      criteria,
+      students,
+      academicRecords,
+      academicConfig,
+      classifications,
+      weekNumber,
+      schoolYear
+    } = params;
+
+    const safeWeek = Math.max(1, Math.min(45, Number(weekNumber) || 1));
+    const normYear = normalizeAcademicYear(schoolYear);
+    const weekRange = this.getWeeklyDisplayRange(safeWeek, schoolYear);
+    const baseScore = disciplineSettings?.baseScore || 100;
+
+    // 1. Lấy kết quả nền nếp tuần ĐÚNG CHUẨN từ youthDisciplineService (chỉ đọc)
+    const disciplineSummaries = youthDisciplineService.calculateClassSummaries(
+      classes,
+      violations,
+      disciplineSettings,
+      safeWeek,
+      schoolYear,
+      students,
+      criteria
+    );
+    const disciplineMap = new Map(disciplineSummaries.map(d => [d.classId, d]));
+
+    // Lọc các vi phạm thuộc đúng tuần đang chọn để hiển thị trong cửa sổ chi tiết lớp
+    const normalizeClassStr = (s?: string) => {
+      if (!s) return '';
+      return s.toLowerCase().replace(/^(lớp|lop|class|c_|c-)\s*/i, '').replace(/[^a-z0-9]/g, '');
+    };
+
+    const weekViolations = (violations || []).filter(v => {
+      if (v.status === 'TU_CHOI' || (v.status as any) === 'NHAP') return false;
+      if (schoolYear && schoolYear !== 'All') {
+        const vY = normalizeAcademicYear(v.schoolYear);
+        if (v.schoolYear && vY !== normYear) return false;
+      }
+      if (v.violationDate) {
+        const dInfo = parseViolationDateInfo(v.violationDate);
+        if (dInfo) {
+          const inDateRange = dInfo.isoDate >= weekRange.mondayIso && dInfo.isoDate <= weekRange.sundayIso;
+          if (!inDateRange && Number(v.weekNumber || 0) !== safeWeek) {
+            return false;
+          }
+          return true;
+        }
+      }
+      return Number(v.weekNumber || 0) === safeWeek;
+    });
+
+    const isDisciplineWeekLocked = Boolean(disciplineWeeklyLocks?.[safeWeek]?.isLocked);
+    const totalWeekViolations = disciplineSummaries.reduce((sum, d) => sum + d.violationCount, 0);
+    // Tuần có dữ liệu nền nếp khi đã có ít nhất 1 ghi nhận vi phạm trong tuần hoặc tuần đã được Đoàn TN chốt điểm
+    const hasDisciplineWeekData =
+      isDisciplineWeekLocked || totalWeekViolations > 0 || weekViolations.length > 0;
+
+    // 2. Lấy bản ghi học tập thực tế đã lưu trong tuần đang chọn (chỉ đọc)
+    const weekAcadRecords = (academicRecords || []).filter(
+      r => normalizeAcademicYear(r.schoolYear) === normYear && Number(r.weekNumber) === safeWeek
+    );
+    const isAcademicWeekLocked = Array.isArray(academicConfig?.lockedWeeks)
+      ? academicConfig.lockedWeeks.map(Number).includes(safeWeek)
+      : false;
+
+    const rows: WeeklyCombinedRow[] = classes.map(cls => {
+      const disc = disciplineMap.get(cls.id);
+      const clsNormId = normalizeClassStr(cls.id);
+      const clsNormName = normalizeClassStr(cls.name);
+
+      // Các vi phạm của riêng lớp này trong tuần (đã khử trùng theo ID)
+      const seenVioIds = new Set<string>();
+      const clsViolations: YouthViolationRecord[] = [];
+      for (const v of weekViolations) {
+        const vNormId = normalizeClassStr(v.classId);
+        const vNormName = normalizeClassStr(v.className);
+        let isMatch =
+          (v.classId && cls.id && v.classId === cls.id) ||
+          (v.className && cls.name && v.className.toLowerCase() === cls.name.toLowerCase()) ||
+          (vNormId && clsNormId && vNormId === clsNormId) ||
+          (vNormName && clsNormName && vNormName === clsNormName) ||
+          (vNormId && clsNormName && vNormId === clsNormName) ||
+          (vNormName && clsNormId && vNormName === clsNormId);
+
+        if (!isMatch && v.studentId && v.studentId !== 'ALL_CLASS' && students.length > 0) {
+          const stu = students.find(s => s.id === v.studentId || s.code === v.studentId);
+          if (stu) {
+            const stuNormClassId = normalizeClassStr(stu.classId);
+            const stuNormClassName = normalizeClassStr(stu.className);
+            if (
+              (stu.classId && cls.id && stu.classId === cls.id) ||
+              (stu.className && cls.name && stu.className.toLowerCase() === cls.name.toLowerCase()) ||
+              (stuNormClassId && clsNormId && stuNormClassId === clsNormId) ||
+              (stuNormClassName && clsNormName && stuNormClassName === clsNormName)
+            ) {
+              isMatch = true;
+            }
+          }
+        }
+
+        if (isMatch) {
+          const vKey = v.id || `${v.violationDate}_${v.studentId}_${v.criterionId}`;
+          if (!seenVioIds.has(vKey)) {
+            seenVioIds.add(vKey);
+            clsViolations.push(v);
+          }
+        }
+      }
+
+      // Nền nếp tuần: không tự gán 100 khi tuần chưa có dữ liệu nguồn
+      const hasDisciplineData = hasDisciplineWeekData;
+      const disciplineScore = hasDisciplineData
+        ? roundScore2(disc ? disc.finalScore : baseScore)
+        : null;
+
+      // Học tập tuần: chỉ lấy kết quả thực tế đã lưu trong Firestore, không tự gán 0 khi chưa có bản ghi
+      const canonicalAcadId = buildEmulationRecordId(normYear, safeWeek, cls.id);
+      const acadRec =
+        weekAcadRecords.find(r => r.id === canonicalAcadId) ||
+        weekAcadRecords.find(r => r.classId === cls.id) ||
+        weekAcadRecords.find(
+          r => r.className?.trim().toLowerCase() === cls.name?.trim().toLowerCase()
+        ) ||
+        null;
+
+      const hasAcademicData = Boolean(acadRec);
+      const academicScore = acadRec
+        ? roundScore2(
+            typeof acadRec.totalScore === 'number'
+              ? acadRec.totalScore
+              : (acadRec.bonusPoints || 0) - (acadRec.deductionPoints || 0)
+          )
+        : null;
+
+      const hasCompleteData = hasDisciplineData && hasAcademicData;
+      const dataStatus: WeeklyDataStatus = hasCompleteData
+        ? 'complete'
+        : !hasDisciplineData && !hasAcademicData
+          ? 'missing_both'
+          : !hasAcademicData
+            ? 'missing_academic'
+            : 'missing_discipline';
+
+      // Công thức chuẩn 50% Nền nếp + 50% Học tập, KHÔNG cộng điểm thưởng cuối tháng
+      const averageScore =
+        hasCompleteData && disciplineScore !== null && academicScore !== null
+          ? roundScore2((disciplineScore + academicScore) / 2)
+          : null;
+
+      const classif =
+        averageScore !== null
+          ? classifyCombinedScore(averageScore, schoolYear, classifications)
+          : null;
+
+      return {
+        classId: cls.id,
+        className: cls.name,
+        grade: cls.grade || (cls.name.startsWith('10') ? 10 : cls.name.startsWith('11') ? 11 : 12),
+        homeroomTeacherName: cls.homeroomTeacherName,
+        weekNumber: safeWeek,
+        monthNumber: weekRange.monthNumber,
+        hasDisciplineData,
+        disciplineScore,
+        disciplineBaseScore: baseScore,
+        disciplineViolationCount: disc?.violationCount || 0,
+        disciplineMinusPoints: disc?.totalMinusPoints || 0,
+        disciplineViolatingStudentCount: disc?.violatingStudentCount || 0,
+        disciplineViolations: clsViolations,
+        hasAcademicData,
+        academicScore,
+        academicRecord: acadRec,
+        hasCompleteData,
+        dataStatus,
+        averageScore,
+        rank: null,
+        classification: classif ? classif.name : null,
+        classificationColor: classif ? classif.color : null
+      };
+    });
+
+    // Sắp xếp: lớp đủ dữ liệu lên trước theo điểm bình quân giảm dần; lớp thiếu dữ liệu ở cuối theo tên lớp
+    rows.sort((a, b) => {
+      if (a.hasCompleteData && !b.hasCompleteData) return -1;
+      if (!a.hasCompleteData && b.hasCompleteData) return 1;
+      if (a.hasCompleteData && b.hasCompleteData) {
+        const diffAvg = (b.averageScore ?? 0) - (a.averageScore ?? 0);
+        if (diffAvg !== 0) return diffAvg;
+        const diffDisc = (b.disciplineScore ?? 0) - (a.disciplineScore ?? 0);
+        if (diffDisc !== 0) return diffDisc;
+        const diffAcad = (b.academicScore ?? 0) - (a.academicScore ?? 0);
+        if (diffAcad !== 0) return diffAcad;
+      }
+      return a.className.localeCompare(b.className, 'vi', { numeric: true });
+    });
+
+    // Xếp hạng tự động từ cao xuống thấp; bằng điểm thì ĐỒNG HẠNG; thiếu dữ liệu không xếp hạng (null)
+    let rankedPosition = 0;
+    let prevScore: number | null = null;
+    let prevRank = 1;
+    rows.forEach(r => {
+      if (!r.hasCompleteData || r.averageScore === null) {
+        r.rank = null;
+        return;
+      }
+      rankedPosition += 1;
+      if (prevScore !== null && r.averageScore === prevScore) {
+        r.rank = prevRank;
+      } else {
+        r.rank = rankedPosition;
+        prevRank = rankedPosition;
+        prevScore = r.averageScore;
+      }
+    });
+
+    const completeRows = rows.filter(r => r.hasCompleteData && r.averageScore !== null);
+    const highestScore = completeRows.length > 0 ? completeRows[0].averageScore : null;
+    const leadingClasses =
+      highestScore !== null
+        ? completeRows.filter(r => r.rank === 1)
+        : [];
+
+    const stats: WeeklyCombinedStats = {
+      totalClasses: rows.length,
+      completeCount: completeRows.length,
+      missingCount: rows.length - completeRows.length,
+      missingDisciplineCount: rows.filter(r => !r.hasDisciplineData).length,
+      missingAcademicCount: rows.filter(r => !r.hasAcademicData).length,
+      missingBothCount: rows.filter(r => r.dataStatus === 'missing_both').length,
+      leadingClasses,
+      highestScore,
+      hasDisciplineWeekData,
+      hasAcademicWeekData: weekAcadRecords.length > 0,
+      isDisciplineWeekLocked,
+      isAcademicWeekLocked
+    };
+
+    return {
+      weekRange,
+      rows,
+      stats
+    };
   }
 };

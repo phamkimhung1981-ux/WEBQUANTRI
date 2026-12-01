@@ -17,6 +17,7 @@ export interface ClassAcademicEmulationRecord {
   badMarks: number; // Lượt học sinh có điểm dưới 5 (trừ 2đ/lượt)
   disorderlyStudents?: number; // Số học sinh mất trật tự giờ truy bài (trừ 1đ/học sinh)
   movementBonusPoints?: number; // Điểm thưởng các phong trào (cộng trực tiếp vào điểm cộng)
+  movementBonusCount?: number; // Số lượng bản ghi phong trào chi tiết trong tuần
 
   // Chi tiết điểm cộng
   bonusGoodMarks?: number; // goodMarks * 2
@@ -40,6 +41,64 @@ export interface ClassAcademicEmulationRecord {
   updatedBy?: string;
   updatedByName?: string;
   updatedByUid?: string;
+}
+
+export interface AcademicMovementBonusRecord {
+  id: string;
+  schoolYear: string; // Normalized e.g. '2026-2027'
+  weekNumber: number;
+  monthNumber: number;
+  classId: string;
+  className: string;
+  activityName: string; // Tên phong trào hoặc hoạt động
+  achievementContent: string; // Nội dung thành tích được thưởng
+  points: number; // Số điểm thưởng (> 0)
+  recordedDate: string; // YYYY-MM-DD (Ngày tổ chức hoặc ngày ghi nhận)
+  recordedBy: string; // username/email/uid người ghi nhận
+  recordedByName: string; // Họ tên người ghi nhận
+  recordedByUid?: string;
+  note?: string; // Ghi chú bổ sung (nếu có)
+  isLegacyPreserved?: boolean; // Đánh dấu bản ghi bảo toàn từ điểm nhập trước khi nâng cấp ghi chú chi tiết
+  createdAt: string;
+  createdBy?: string;
+  createdByName?: string;
+  createdByUid?: string;
+  updatedAt: string;
+  updatedBy?: string;
+  updatedByName?: string;
+  updatedByUid?: string;
+}
+
+export interface AcademicMovementBonusInput {
+  id?: string; // Omit when creating a new record; provide when updating
+  activityName: string;
+  achievementContent: string;
+  points: number;
+  recordedDate: string;
+  recordedByName?: string;
+  note?: string;
+}
+
+export type AcademicMovementBonusLogAction = 'create' | 'update' | 'delete';
+
+export interface AcademicMovementBonusLog {
+  id: string;
+  bonusId: string;
+  schoolYear: string;
+  weekNumber: number;
+  classId: string;
+  className: string;
+  action: AcademicMovementBonusLogAction;
+  activityName: string;
+  previousPoints?: number;
+  newPoints?: number;
+  previousTotal?: number;
+  newTotal?: number;
+  summary: string;
+  performedBy: string;
+  performedByName: string;
+  performedByUid?: string;
+  timestamp: string;
 }
 
 export interface AcademicEmulationEditorInfo {

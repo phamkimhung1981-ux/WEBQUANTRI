@@ -57,8 +57,10 @@ import {
   AcademicEmulationSaveStatus,
   AcademicEmulationEditorInfo,
   AcademicEmulationBatchSaveResult,
-  AcademicEmulationSaveFailure
+  AcademicEmulationSaveFailure,
+  AcademicMovementBonusRecord
 } from '../types/academicEmulation';
+import { MovementBonusModal, formatDateVN } from '../components/academic/MovementBonusModal';
 import { ClassInfo, Student } from '../types/homeroom';
 import { ACADEMIC_YEARS, getAllWeeksInYear, getWeeksForMonth } from '../utils/schoolWeekUtils';
 
@@ -119,7 +121,9 @@ export default function AcademicTrackingPage() {
     canApprove, 
     canExport, 
     canLock, 
-    isAdmin: isSystemAdmin 
+    isAdmin: isSystemAdmin,
+    isBGH,
+    isDoan
   } = usePermission();
 
   const moduleCanCreate = canCreate('academic_tracking');
@@ -130,6 +134,11 @@ export default function AcademicTrackingPage() {
   const moduleCanLock = canLock('academic_tracking');
 
   const isAdmin = isSystemAdmin || user?.id === 'admin' || user?.role === 'admin' || user?.role === 'BGH' || (user?.position || '').toLowerCase().includes('hiệu trưởng');
+  // Chỉ tài khoản có quyền quản lý (Admin, BGH, Đoàn TN hoặc được phân quyền phê duyệt/khóa) mới được thêm, sửa, xóa điểm thưởng phong trào; GVCN chỉ được xem chi tiết
+  const hasMovementBonusManageRole = useMemo(
+    () => Boolean(isAdmin || isBGH || isDoan || moduleCanApprove || moduleCanLock),
+    [isAdmin, isBGH, isDoan, moduleCanApprove, moduleCanLock]
+  );
 
   const editorInfo = useMemo<AcademicEmulationEditorInfo>(() => ({
     uid: user?.id,
@@ -171,6 +180,12 @@ export default function AcademicTrackingPage() {
   const [records, setRecords] = useState<StudentAcademicRecord[]>([]);
   const [emulationRecords, setEmulationRecords] = useState<ClassAcademicEmulationRecord[]>([]);
   const [allYearEmulationRecords, setAllYearEmulationRecords] = useState<ClassAcademicEmulationRecord[]>([]);
+  const [allYearMovementBonuses, setAllYearMovementBonuses] = useState<AcademicMovementBonusRecord[]>([]);
+  const [movementModalTarget, setMovementModalTarget] = useState<{
+    classId: string;
+    weekNumber: number;
+    openAddForm?: boolean;
+  } | null>(null);
   const [activeWeeksForMonth, setActiveWeeksForMonth] = useState<number[]>([]);
   const [showMonthlyDetails, setShowMonthlyDetails] = useState<boolean>(false);
   const [selectedClassForMonthDetail, setSelectedClassForMonthDetail] = useState<MonthlyEmulationSummary | null>(null);
@@ -339,10 +354,14 @@ export default function AcademicTrackingPage() {
       setLastSaveSummary(null);
       setSaveStatus('idle');
 
-      // Load full-year records for monthly statistics
-      const allYearEmu = await academicEmulationService.getRecords(selectedYear, 0);
+      // Load full-year records & movement bonus details (1 cached query each per school year)
+      const [allYearEmu, allYearMovements] = await Promise.all([
+        academicEmulationService.getRecords(selectedYear, 0),
+        academicEmulationService.getMovementBonuses(selectedYear, 0)
+      ]);
       if (currentSeq !== loadSeqRef.current) return;
       setAllYearEmulationRecords(allYearEmu);
+      setAllYearMovementBonuses(allYearMovements);
 
       if (clsList.length > 0 && !formClassId) {
         setFormClassId(clsList[0].id);
@@ -421,6 +440,102 @@ export default function AcademicTrackingPage() {
   const canEditWeekData = useMemo(() => {
     return !isWeekLocked && (isAdmin || moduleCanEdit);
   }, [isWeekLocked, isAdmin, moduleCanEdit]);
+
+  const canManageMovementBonus = useMemo(() => {
+    return !isWeekLocked && hasMovementBonusManageRole;
+  }, [isWeekLocked, hasMovementBonusManageRole]);
+
+  const weekMovementBonusesMap = useMemo(() => {
+    const map = new Map<string, AcademicMovementBonusRecord[]>();
+    const normYear = normalizeAcademicYear(selectedYear);
+    for (const item of allYearMovementBonuses) {
+      if (normalizeAcademicYear(item.schoolYear) === normYear && Number(item.weekNumber) === Number(selectedWeek)) {
+        const list = map.get(item.classId) || [];
+        list.push(item);
+        map.set(item.classId, list);
+      }
+    }
+    return map;
+  }, [allYearMovementBonuses, selectedYear, selectedWeek]);
+
+  const getBonusesForClassWeek = useCallback(
+    (classId: string, weekNumber: number): AcademicMovementBonusRecord[] => {
+      const normYear = normalizeAcademicYear(selectedYear);
+      return allYearMovementBonuses.filter(
+        item =>
+          item.classId === classId &&
+          Number(item.weekNumber) === Number(weekNumber) &&
+          normalizeAcademicYear(item.schoolYear) === normYear
+      );
+    },
+    [allYearMovementBonuses, selectedYear]
+  );
+
+  const selectedWeekInfo = useMemo(() => {
+    return allWeeks.find(w => w.weekNumber === selectedWeek);
+  }, [allWeeks, selectedWeek]);
+
+  const handleMovementBonusSynced = useCallback(
+    (payload: {
+      updatedClassRecord: ClassAcademicEmulationRecord;
+      updatedClassBonuses: AcademicMovementBonusRecord[];
+      toastMessage: string;
+    }) => {
+      const { updatedClassRecord, updatedClassBonuses, toastMessage } = payload;
+      const normYear = normalizeAcademicYear(updatedClassRecord.schoolYear);
+      const targetWeek = Number(updatedClassRecord.weekNumber);
+      const targetClassId = updatedClassRecord.classId;
+
+      setAllYearMovementBonuses(prev => {
+        const others = prev.filter(
+          item =>
+            !(
+              item.classId === targetClassId &&
+              Number(item.weekNumber) === targetWeek &&
+              normalizeAcademicYear(item.schoolYear) === normYear
+            )
+        );
+        return [...others, ...updatedClassBonuses];
+      });
+
+      setAllYearEmulationRecords(prev => {
+        const idx = prev.findIndex(
+          r =>
+            r.id === updatedClassRecord.id ||
+            (r.classId === targetClassId &&
+              Number(r.weekNumber) === targetWeek &&
+              normalizeAcademicYear(r.schoolYear) === normYear)
+        );
+        if (idx >= 0) {
+          const next = [...prev];
+          next[idx] = updatedClassRecord;
+          return next;
+        }
+        return [...prev, updatedClassRecord];
+      });
+
+      if (
+        targetWeek === Number(selectedWeek) &&
+        normYear === normalizeAcademicYear(selectedYear)
+      ) {
+        const nextList = emulationRecordsRef.current.map(r =>
+          r.classId === targetClassId ? updatedClassRecord : r
+        );
+        emulationRecordsRef.current = nextList;
+        setEmulationRecords(nextList);
+        dirtyClassIdsRef.current.delete(targetClassId);
+        setDirtyCount(dirtyClassIdsRef.current.size);
+        setLastSavedAt(updatedClassRecord.updatedAt || new Date().toISOString());
+        setLastSavedBy(updatedClassRecord.updatedByName || editorInfo.fullName || editorInfo.username || null);
+        if (dirtyClassIdsRef.current.size === 0) {
+          setSaveStatus('saved');
+        }
+      }
+
+      showToast(toastMessage, 'success');
+    },
+    [selectedWeek, selectedYear, editorInfo, showToast]
+  );
 
   /**
    * Core serialized save coordinator:
@@ -850,10 +965,66 @@ export default function AcademicTrackingPage() {
     }
   };
 
+  const escapeCsvCell = (val: string | number | undefined | null): string => {
+    const str = String(val ?? '');
+    return `"${str.replace(/"/g, '""')}"`;
+  };
+
+  const escapeHtmlText = (val: string | number | undefined | null): string => {
+    return String(val ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  };
+
+  const formatClassMovementDetailsPlain = (
+    classId: string,
+    weekNumber: number,
+    fallbackPoints: number
+  ): string => {
+    const items = getBonusesForClassWeek(classId, weekNumber);
+    if (items.length > 0) {
+      return items
+        .map(
+          (item, i) =>
+            `${i + 1}. ${item.activityName} - ${item.achievementContent} (+${item.points}đ, ngày ${formatDateVN(item.recordedDate)})${item.note ? ` [Ghi chú: ${item.note}]` : ''}`
+        )
+        .join('; ');
+    }
+    if (fallbackPoints > 0) {
+      return `Điểm thưởng phong trào (+${fallbackPoints}đ - chưa bổ sung ghi chú chi tiết)`;
+    }
+    return '';
+  };
+
   const handleExportEmulationExcel = () => {
-    let csv = "\uFEFFSTT,Lớp,Giờ Tốt,Giờ Khá (-1đ),Giờ Tb (-3đ),Giờ Yếu (-5đ),Ngày học tốt (+10đ),Tuần học tốt (+20đ),Điểm tốt 8-10 (+2đ),Điểm kém <5 (-2đ),Mất trật tự truy bài (-1đ),Điểm thưởng các phong trào,Điểm cộng tổng,Điểm trừ tổng,Tổng điểm thi đua,Xếp loại\n";
+    let csv = "\uFEFFSTT,Lớp,Giờ Tốt,Giờ Khá (-1đ),Giờ Tb (-3đ),Giờ Yếu (-5đ),Ngày học tốt (+10đ),Tuần học tốt (+20đ),Điểm tốt 8-10 (+2đ),Điểm kém <5 (-2đ),Mất trật tự truy bài (-1đ),Điểm thưởng các phong trào,Chi tiết phong trào được thưởng,Điểm cộng tổng,Điểm trừ tổng,Tổng điểm thi đua,Xếp loại\n";
     sortedEmulationRecords.forEach((r, idx) => {
-      csv += `"${idx + 1}","${r.className}","${r.goodLessons}","${r.fairLessons}","${r.avgLessons}","${r.weakLessons}","${r.goodDays || 0}","${r.goodWeeks || 0}","${r.goodMarks || 0}","${r.badMarks || 0}","${r.disorderlyStudents || 0}","${r.movementBonusPoints || 0}","+${r.bonusPoints || 0}","-${r.deductionPoints || 0}","${r.totalScore ?? 0}","${r.classification || 'Đạt'}"\n`;
+      const movementDetailStr = formatClassMovementDetailsPlain(
+        r.classId,
+        selectedWeek,
+        r.movementBonusPoints || 0
+      );
+      csv += [
+        escapeCsvCell(idx + 1),
+        escapeCsvCell(r.className),
+        escapeCsvCell(r.goodLessons),
+        escapeCsvCell(r.fairLessons),
+        escapeCsvCell(r.avgLessons),
+        escapeCsvCell(r.weakLessons),
+        escapeCsvCell(r.goodDays || 0),
+        escapeCsvCell(r.goodWeeks || 0),
+        escapeCsvCell(r.goodMarks || 0),
+        escapeCsvCell(r.badMarks || 0),
+        escapeCsvCell(r.disorderlyStudents || 0),
+        escapeCsvCell(r.movementBonusPoints || 0),
+        escapeCsvCell(movementDetailStr),
+        escapeCsvCell(`+${r.bonusPoints || 0}`),
+        escapeCsvCell(`-${r.deductionPoints || 0}`),
+        escapeCsvCell(r.totalScore ?? 0),
+        escapeCsvCell(r.classification || 'Đạt')
+      ].join(',') + '\n';
     });
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -861,14 +1032,14 @@ export default function AcademicTrackingPage() {
     link.href = url;
     link.download = `Theo_doi_thi_dua_hoc_tap_Tuan_${selectedWeek}_${selectedYear}.csv`;
     link.click();
-    showToast('Đã xuất file Excel thi đua học tập thành công!');
+    showToast('Đã xuất file Excel thi đua học tập (kèm chi tiết điểm thưởng phong trào) thành công!');
   };
 
   const handleExportEmulationWord = () => {
     const tableRows = sortedEmulationRecords.map((r, idx) => `
       <tr>
         <td style="text-align:center;">${idx + 1}</td>
-        <td style="text-align:center; font-weight:bold;">${r.className}</td>
+        <td style="text-align:center; font-weight:bold;">${escapeHtmlText(r.className)}</td>
         <td style="text-align:center;">${r.goodLessons}</td>
         <td style="text-align:center; color:#c2410c;">${r.fairLessons}</td>
         <td style="text-align:center; color:#b45309;">${r.avgLessons}</td>
@@ -878,13 +1049,75 @@ export default function AcademicTrackingPage() {
         <td style="text-align:center; font-weight:bold; color:#047857;">${r.goodMarks || 0}</td>
         <td style="text-align:center; font-weight:bold; color:#b91c1c;">${r.badMarks || 0}</td>
         <td style="text-align:center; font-weight:bold; color:#b91c1c;">${r.disorderlyStudents || 0}</td>
-        <td style="text-align:center; font-weight:bold; color:#b45309;">+${r.movementBonusPoints || 0}</td>
+        <td style="text-align:center; font-weight:bold; color:#b45309;">${(r.movementBonusPoints || 0) > 0 ? `+${r.movementBonusPoints}` : '0'}</td>
         <td style="text-align:center; font-weight:bold; color:#047857;">+${r.bonusPoints || 0}</td>
         <td style="text-align:center; font-weight:bold; color:#b91c1c;">-${r.deductionPoints || 0}</td>
         <td style="text-align:center; font-weight:bold; font-size:14px; color:#1e3a8a;">${r.totalScore ?? 0}</td>
-        <td style="text-align:center; font-weight:bold;">${r.classification || 'Đạt'}</td>
+        <td style="text-align:center; font-weight:bold;">${escapeHtmlText(r.classification || 'Đạt')}</td>
       </tr>
     `).join('');
+
+    // Build detailed movement bonus appendix rows for Word report
+    const movementAppendixRows: string[] = [];
+    let mvStt = 0;
+    sortedEmulationRecords.forEach(r => {
+      const items = getBonusesForClassWeek(r.classId, selectedWeek);
+      if (items.length > 0) {
+        items.forEach(item => {
+          mvStt += 1;
+          movementAppendixRows.push(`
+            <tr>
+              <td style="text-align:center;">${mvStt}</td>
+              <td style="text-align:center; font-weight:bold;">${escapeHtmlText(r.className)}</td>
+              <td style="font-weight:bold;">${escapeHtmlText(item.activityName)}</td>
+              <td>${escapeHtmlText(item.achievementContent)}</td>
+              <td style="text-align:center;">${escapeHtmlText(formatDateVN(item.recordedDate))}</td>
+              <td>${escapeHtmlText(item.recordedByName)}</td>
+              <td style="text-align:center; font-weight:bold; color:#b45309;">+${item.points}đ</td>
+              <td>${escapeHtmlText(item.note || '')}</td>
+            </tr>
+          `);
+        });
+      } else if ((r.movementBonusPoints || 0) > 0) {
+        mvStt += 1;
+        movementAppendixRows.push(`
+          <tr>
+            <td style="text-align:center;">${mvStt}</td>
+            <td style="text-align:center; font-weight:bold;">${escapeHtmlText(r.className)}</td>
+            <td style="font-style:italic;">Điểm thưởng phong trào (chưa bổ sung tên phong trào)</td>
+            <td style="font-style:italic;">Dữ liệu ghi nhận trước khi bổ sung ghi chú chi tiết</td>
+            <td style="text-align:center;">${escapeHtmlText(r.updatedAt ? formatDateVN(r.updatedAt) : '--')}</td>
+            <td>${escapeHtmlText(r.updatedByName || r.updatedBy || '')}</td>
+            <td style="text-align:center; font-weight:bold; color:#b45309;">+${r.movementBonusPoints}đ</td>
+            <td></td>
+          </tr>
+        `);
+      }
+    });
+
+    const movementAppendixSection =
+      movementAppendixRows.length > 0
+        ? `
+          <h3 style="margin-top:20px; text-transform:uppercase; font-size:11pt;">CHI TIẾT ĐIỂM THƯỞNG CÁC PHONG TRÀO — TUẦN ${selectedWeek}</h3>
+          <table>
+            <thead>
+              <tr>
+                <th>STT</th>
+                <th>Lớp</th>
+                <th>Tên phong trào / Hoạt động</th>
+                <th>Nội dung thành tích</th>
+                <th>Ngày ghi nhận</th>
+                <th>Người ghi nhận</th>
+                <th>Điểm thưởng</th>
+                <th>Ghi chú</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${movementAppendixRows.join('')}
+            </tbody>
+          </table>
+        `
+        : '';
 
     const htmlContent = `
       <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
@@ -913,7 +1146,7 @@ export default function AcademicTrackingPage() {
               <th rowspan="2">Ngày học tốt (+10đ)</th>
               <th rowspan="2">Tuần học tốt (+20đ)</th>
               <th rowspan="2">Điểm tốt 8-10 (+2đ)</th>
-              <th rowspan="2">Điểm kém <5 (-2đ)</th>
+              <th rowspan="2">Điểm kém &lt;5 (-2đ)</th>
               <th rowspan="2">Mất trật tự truy bài (-1đ)</th>
               <th rowspan="2">Điểm thưởng các phong trào</th>
               <th rowspan="2">Điểm cộng</th>
@@ -932,13 +1165,14 @@ export default function AcademicTrackingPage() {
             ${tableRows}
           </tbody>
         </table>
+        ${movementAppendixSection}
         <div class="formula">
           <p><strong>* Quy định tính điểm:</strong></p>
           <p>- Điểm chuẩn ban đầu: 0 điểm (tính từ thực tế điểm cộng và điểm trừ).</p>
           <p>- Giờ tốt: 0đ (không cộng, không trừ; điều kiện ngày/tuần tốt).</p>
           <p>- Giờ khá: -1đ/giờ | Giờ TB: -3đ/giờ | Giờ yếu: -5đ/giờ | Học sinh điểm dưới 5: -2đ/lượt.</p>
           <p>- Mất trật tự giờ truy bài: -1đ/học sinh.</p>
-          <p>- Điểm 8, 9, 10: +2đ/lượt | Ngày học tốt (100% giờ tốt): +10đ/ngày | Tuần học tốt (100% giờ tốt, không có giờ khá/tb/yếu): +20đ/tuần | Điểm thưởng các phong trào: cộng trực tiếp.</p>
+          <p>- Điểm 8, 9, 10: +2đ/lượt | Ngày học tốt (100% giờ tốt): +10đ/ngày | Tuần học tốt (100% giờ tốt, không có giờ khá/tb/yếu): +20đ/tuần | Điểm thưởng các phong trào: cộng trực tiếp theo tổng các hoạt động được ghi nhận trong tuần.</p>
           <p>- Tổng điểm đạt được = Điểm cộng - Điểm trừ.</p>
         </div>
       </body>
@@ -951,7 +1185,7 @@ export default function AcademicTrackingPage() {
     link.href = url;
     link.download = `Theo_doi_thi_dua_hoc_tap_Tuan_${selectedWeek}_${selectedYear}.doc`;
     link.click();
-    showToast('Đã xuất file Word thi đua học tập thành công!');
+    showToast('Đã xuất file Word thi đua học tập (kèm chi tiết điểm thưởng phong trào) thành công!');
   };
 
   // --- THỐNG KÊ THI ĐUA THEO THÁNG (CỘNG CÁC TUẦN CHIA BÌNH QUÂN) ---
@@ -983,8 +1217,12 @@ export default function AcademicTrackingPage() {
   const handleBatchInitializeMonthWeeks = async () => {
     try {
       setLoading(true);
-      const allYearEmu = await academicEmulationService.getRecords(selectedYear, 0);
+      const [allYearEmu, allYearMovements] = await Promise.all([
+        academicEmulationService.getRecords(selectedYear, 0, { force: true }),
+        academicEmulationService.getMovementBonuses(selectedYear, 0, { force: true })
+      ]);
       setAllYearEmulationRecords(allYearEmu);
+      setAllYearMovementBonuses(allYearMovements);
       showToast(`Đã đồng bộ dữ liệu thực tế từ Firestore cho Tháng ${selectedMonth}!`, 'success');
     } catch (e) {
       const detail = classifyAcademicFirestoreError(e);
@@ -996,7 +1234,7 @@ export default function AcademicTrackingPage() {
 
   const handleExportMonthlyExcel = () => {
     const weekHeaders = activeWeeksForMonth.map(w => `Tuần ${w}`).join(',');
-    let csv = `\uFEFFSTT,Lớp,${weekHeaders},Tổng điểm các tuần,Số tuần tính,Điểm bình quân tháng,Xếp loại,Xếp hạng,Tổng giờ Tốt,Tổng giờ Khá,Tổng giờ Tb,Tổng giờ Yếu,Tổng ngày tốt,Tổng tuần tốt,Tổng điểm 8-10,Tổng điểm <5,Tổng điểm thưởng phong trào,Tổng điểm cộng,Tổng điểm trừ\n`;
+    let csv = `\uFEFFSTT,Lớp,${weekHeaders},Tổng điểm các tuần,Số tuần tính,Điểm bình quân tháng,Xếp loại,Xếp hạng,Tổng giờ Tốt,Tổng giờ Khá,Tổng giờ Tb,Tổng giờ Yếu,Tổng ngày tốt,Tổng tuần tốt,Tổng điểm 8-10,Tổng điểm <5,Tổng điểm thưởng phong trào,Chi tiết phong trào trong tháng,Tổng điểm cộng,Tổng điểm trừ\n`;
 
     monthlySummaries.forEach((s, idx) => {
       const weekScoresStr = activeWeeksForMonth.map(w => {
@@ -1004,7 +1242,43 @@ export default function AcademicTrackingPage() {
         return (found && found.hasRecord) ? found.score : '--';
       }).join(',');
 
-      csv += `"${idx + 1}","${s.className}",${weekScoresStr},"${s.totalScore}","${s.weekCount}","${s.averageScore}","${s.classification}","${s.rank}","${s.totalGoodLessons}","${s.totalFairLessons}","${s.totalAvgLessons}","${s.totalWeakLessons}","${s.totalGoodDays}","${s.totalGoodWeeks}","${s.totalGoodMarks}","${s.totalBadMarks}","${s.totalMovementBonusPoints || 0}","+${s.totalBonusPoints}","-${s.totalDeductionPoints}"\n`;
+      const monthMovementNotes: string[] = [];
+      activeWeeksForMonth.forEach(w => {
+        const rec = s.weekRecords[w];
+        const items = getBonusesForClassWeek(s.classId, w);
+        if (items.length > 0) {
+          items.forEach(item => {
+            monthMovementNotes.push(
+              `[Tuần ${w}] ${item.activityName} - ${item.achievementContent} (+${item.points}đ, ${formatDateVN(item.recordedDate)})`
+            );
+          });
+        } else if (rec && (rec.movementBonusPoints || 0) > 0) {
+          monthMovementNotes.push(`[Tuần ${w}] Điểm thưởng phong trào (+${rec.movementBonusPoints}đ)`);
+        }
+      });
+
+      csv += [
+        escapeCsvCell(idx + 1),
+        escapeCsvCell(s.className),
+        weekScoresStr,
+        escapeCsvCell(s.totalScore),
+        escapeCsvCell(s.weekCount),
+        escapeCsvCell(s.averageScore),
+        escapeCsvCell(s.classification),
+        escapeCsvCell(s.rank),
+        escapeCsvCell(s.totalGoodLessons),
+        escapeCsvCell(s.totalFairLessons),
+        escapeCsvCell(s.totalAvgLessons),
+        escapeCsvCell(s.totalWeakLessons),
+        escapeCsvCell(s.totalGoodDays),
+        escapeCsvCell(s.totalGoodWeeks),
+        escapeCsvCell(s.totalGoodMarks),
+        escapeCsvCell(s.totalBadMarks),
+        escapeCsvCell(s.totalMovementBonusPoints || 0),
+        escapeCsvCell(monthMovementNotes.join('; ')),
+        escapeCsvCell(`+${s.totalBonusPoints}`),
+        escapeCsvCell(`-${s.totalDeductionPoints}`)
+      ].join(',') + '\n';
     });
 
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -1026,16 +1300,77 @@ export default function AcademicTrackingPage() {
       return `
         <tr>
           <td style="text-align:center;">${idx + 1}</td>
-          <td style="text-align:center; font-weight:bold;">${s.className}</td>
+          <td style="text-align:center; font-weight:bold;">${escapeHtmlText(s.className)}</td>
           ${weekCells}
           <td style="text-align:center; font-weight:bold;">${s.totalScore}</td>
           <td style="text-align:center;">${s.weekCount}</td>
           <td style="text-align:center; font-weight:bold; font-size:13pt; color:#1e3a8a;">${s.averageScore}</td>
-          <td style="text-align:center; font-weight:bold;">${s.classification}</td>
+          <td style="text-align:center; font-weight:bold;">${escapeHtmlText(s.classification)}</td>
           <td style="text-align:center; font-weight:bold; color:#b45309;">Hạng ${s.rank}</td>
         </tr>
       `;
     }).join('');
+
+    const monthMovementRows: string[] = [];
+    let mStt = 0;
+    monthlySummaries.forEach(s => {
+      activeWeeksForMonth.forEach(w => {
+        const rec = s.weekRecords[w];
+        const items = getBonusesForClassWeek(s.classId, w);
+        if (items.length > 0) {
+          items.forEach(item => {
+            mStt += 1;
+            monthMovementRows.push(`
+              <tr>
+                <td style="text-align:center;">${mStt}</td>
+                <td style="text-align:center; font-weight:bold;">${escapeHtmlText(s.className)}</td>
+                <td style="text-align:center;">Tuần ${w}</td>
+                <td style="font-weight:bold;">${escapeHtmlText(item.activityName)}</td>
+                <td>${escapeHtmlText(item.achievementContent)}</td>
+                <td style="text-align:center;">${escapeHtmlText(formatDateVN(item.recordedDate))}</td>
+                <td style="text-align:center; font-weight:bold; color:#b45309;">+${item.points}đ</td>
+              </tr>
+            `);
+          });
+        } else if (rec && (rec.movementBonusPoints || 0) > 0) {
+          mStt += 1;
+          monthMovementRows.push(`
+            <tr>
+              <td style="text-align:center;">${mStt}</td>
+              <td style="text-align:center; font-weight:bold;">${escapeHtmlText(s.className)}</td>
+              <td style="text-align:center;">Tuần ${w}</td>
+              <td style="font-style:italic;">Điểm thưởng phong trào</td>
+              <td style="font-style:italic;">Chưa bổ sung ghi chú chi tiết</td>
+              <td style="text-align:center;">${escapeHtmlText(rec.updatedAt ? formatDateVN(rec.updatedAt) : '--')}</td>
+              <td style="text-align:center; font-weight:bold; color:#b45309;">+${rec.movementBonusPoints}đ</td>
+            </tr>
+          `);
+        }
+      });
+    });
+
+    const monthMovementSection =
+      monthMovementRows.length > 0
+        ? `
+          <h3 style="margin-top:20px; text-transform:uppercase; font-size:11pt;">CHI TIẾT ĐIỂM THƯỞNG CÁC PHONG TRÀO — THÁNG ${selectedMonth}</h3>
+          <table>
+            <thead>
+              <tr>
+                <th>STT</th>
+                <th>Lớp</th>
+                <th>Tuần</th>
+                <th>Tên phong trào / Hoạt động</th>
+                <th>Nội dung thành tích</th>
+                <th>Ngày ghi nhận</th>
+                <th>Điểm thưởng</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${monthMovementRows.join('')}
+            </tbody>
+          </table>
+        `
+        : '';
 
     const htmlContent = `
       <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
@@ -1072,6 +1407,7 @@ export default function AcademicTrackingPage() {
             ${tableRows}
           </tbody>
         </table>
+        ${monthMovementSection}
         <div class="rule">
           <p><strong>* Nguyên tắc tính điểm thi đua theo tháng:</strong></p>
           <p>- Điểm tháng của mỗi lớp là trung bình cộng điểm đạt được của các tuần trong tháng: <em>Điểm TB Tháng = (Tổng điểm các tuần) / (Số tuần tính)</em>.</p>
@@ -1696,12 +2032,90 @@ export default function AcademicTrackingPage() {
                       </td>
                       {/* Điểm thưởng các phong trào */}
                       <td className="py-2 px-1 border-r border-slate-300 bg-amber-50/25">
-                        <TableNumberInput
-                          value={r.movementBonusPoints ?? 0}
-                          disabled={isWeekLocked || (!isAdmin && !moduleCanEdit)}
-                          onChange={val => handleUpdateEmulationField(r.classId, 'movementBonusPoints', val)}
-                          className="w-14 sm:w-16 text-center font-bold bg-amber-50/70 hover:bg-white focus:bg-white focus:ring-2 focus:ring-amber-500 border border-amber-200 rounded py-1 outline-none text-xs text-amber-800 disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
-                        />
+                        {(() => {
+                          const classMovements = weekMovementBonusesMap.get(r.classId) || [];
+                          const movementPts = r.movementBonusPoints ?? 0;
+
+                          if (canManageMovementBonus) {
+                            return (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setMovementModalTarget({
+                                    classId: r.classId,
+                                    weekNumber: selectedWeek,
+                                    openAddForm: movementPts === 0 && classMovements.length === 0
+                                  })
+                                }
+                                className={`w-16 sm:w-20 mx-auto flex flex-col items-center justify-center rounded py-1 px-1.5 border transition-all cursor-pointer ${
+                                  movementPts > 0
+                                    ? 'bg-amber-50 hover:bg-amber-100 border-amber-300 text-amber-900 shadow-2xs'
+                                    : 'bg-white hover:bg-amber-50/80 border-amber-200 text-amber-800'
+                                }`}
+                                title={
+                                  classMovements.length > 0
+                                    ? `Quản lý ${classMovements.length} phong trào (+${movementPts}đ): ${classMovements.map(m => m.activityName).join('; ')}`
+                                    : movementPts > 0
+                                    ? `Lớp có +${movementPts}đ chưa có ghi chú chi tiết — Nhấn để bổ sung hoặc thêm phong trào`
+                                    : `Nhấn để nhập điểm thưởng các phong trào cho lớp ${r.className}`
+                                }
+                              >
+                                <span className="inline-flex items-center gap-1 font-bold text-xs leading-tight">
+                                  <span>{movementPts}</span>
+                                  {movementPts > 0 ? (
+                                    <Edit2 size={10} className="text-amber-600" />
+                                  ) : (
+                                    <Plus size={10} className="text-amber-600" />
+                                  )}
+                                </span>
+                                <span className="text-[9px] font-semibold text-amber-700/90 leading-tight mt-0.5">
+                                  {classMovements.length > 0
+                                    ? `${classMovements.length} phong trào`
+                                    : movementPts > 0
+                                    ? 'Ghi chú'
+                                    : 'Nhập PT'}
+                                </span>
+                              </button>
+                            );
+                          }
+
+                          if (movementPts > 0) {
+                            return (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setMovementModalTarget({
+                                    classId: r.classId,
+                                    weekNumber: selectedWeek,
+                                    openAddForm: false
+                                  })
+                                }
+                                className="w-16 sm:w-20 mx-auto flex flex-col items-center justify-center rounded py-1 px-1.5 bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 transition-colors cursor-pointer"
+                                title={
+                                  classMovements.length > 0
+                                    ? `Xem chi tiết ${classMovements.length} phong trào: ${classMovements.map(m => m.activityName).join('; ')}`
+                                    : 'Nhấn để xem chi tiết điểm thưởng phong trào'
+                                }
+                              >
+                                <span className="inline-flex items-center gap-1 font-bold text-xs leading-tight">
+                                  <span>{movementPts}</span>
+                                  <Eye size={10} className="text-amber-700" />
+                                </span>
+                                <span className="text-[9px] font-semibold text-amber-700/90 leading-tight mt-0.5">
+                                  {classMovements.length > 0
+                                    ? `${classMovements.length} phong trào`
+                                    : 'Xem chi tiết'}
+                                </span>
+                              </button>
+                            );
+                          }
+
+                          return (
+                            <span className="inline-block w-14 sm:w-16 text-center font-bold bg-slate-100 border border-slate-200 rounded py-1 text-xs text-slate-400 select-none">
+                              0
+                            </span>
+                          );
+                        })()}
                       </td>
 
                       {/* Điểm cộng */}
@@ -1721,10 +2135,38 @@ export default function AcademicTrackingPage() {
                               <span className="text-slate-500">• Tuần tốt:</span>
                               <span className="font-bold text-blue-700">+{r.bonusGoodWeeks || 0}đ</span>
                             </div>
-                            <div className="flex justify-between">
-                              <span className="text-slate-500">• Phong trào:</span>
-                              <span className="font-bold text-amber-700">+{r.movementBonusPoints || 0}đ</span>
-                            </div>
+                            {(r.movementBonusPoints || 0) > 0 ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setMovementModalTarget({
+                                    classId: r.classId,
+                                    weekNumber: selectedWeek,
+                                    openAddForm: false
+                                  })
+                                }
+                                className="w-full flex items-center justify-between gap-1 rounded px-1 -mx-1 py-0.5 hover:bg-amber-100/80 transition-colors cursor-pointer group text-left"
+                                title={(() => {
+                                  const list = weekMovementBonusesMap.get(r.classId) || [];
+                                  return list.length > 0
+                                    ? `Xem chi tiết ${list.length} phong trào: ${list.map(m => m.activityName).join('; ')}`
+                                    : 'Nhấn để xem chi tiết điểm thưởng phong trào';
+                                })()}
+                              >
+                                <span className="text-slate-600 group-hover:text-amber-900 inline-flex items-center gap-1">
+                                  <span>• Phong trào:</span>
+                                  <Eye size={11} className="text-amber-600 group-hover:text-amber-800 shrink-0" />
+                                </span>
+                                <span className="font-bold text-amber-700 group-hover:underline">
+                                  +{r.movementBonusPoints}đ
+                                </span>
+                              </button>
+                            ) : (
+                              <div className="flex justify-between">
+                                <span className="text-slate-500">• Phong trào:</span>
+                                <span className="font-semibold text-slate-400">0đ</span>
+                              </div>
+                            )}
                           </div>
                         )}
                       </td>
@@ -2789,7 +3231,27 @@ export default function AcademicTrackingPage() {
                         <td className="py-2.5 px-2 border-r border-slate-200 font-bold text-emerald-700">{rec.goodMarks || 0}</td>
                         <td className="py-2.5 px-2 border-r border-slate-200 font-bold text-rose-700">{rec.badMarks || 0}</td>
                         <td className="py-2.5 px-2 border-r border-slate-200 font-bold text-rose-700">{rec.disorderlyStudents || 0}</td>
-                        <td className="py-2.5 px-2 border-r border-slate-200 font-black text-amber-700 bg-amber-50/30">+{rec.movementBonusPoints || 0}đ</td>
+                        <td className="py-2.5 px-2 border-r border-slate-200 font-black text-amber-700 bg-amber-50/30">
+                          {(rec.movementBonusPoints || 0) > 0 ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setMovementModalTarget({
+                                  classId: rec.classId,
+                                  weekNumber: w,
+                                  openAddForm: false
+                                })
+                              }
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-amber-100 text-amber-800 cursor-pointer transition-colors"
+                              title="Nhấn để xem chi tiết điểm thưởng phong trào của tuần này"
+                            >
+                              <span>+{rec.movementBonusPoints}đ</span>
+                              <Eye size={11} className="text-amber-600" />
+                            </button>
+                          ) : (
+                            <span className="text-slate-400 font-semibold">0đ</span>
+                          )}
+                        </td>
                         <td className="py-2.5 px-2 border-r border-slate-200 font-black text-emerald-700 bg-emerald-50/30">+{rec.bonusPoints || 0}đ</td>
                         <td className="py-2.5 px-2 border-r border-slate-200 font-black text-rose-700 bg-rose-50/30">-{rec.deductionPoints || 0}đ</td>
                         <td className="py-2.5 px-2.5 border-r border-slate-200 font-black text-blue-900 bg-amber-50/60 text-sm">{rec.totalScore} đ</td>
@@ -2994,6 +3456,49 @@ export default function AcademicTrackingPage() {
           </div>
         </div>
       )}
+
+      {/* MODAL CHI TIẾT & QUẢN LÝ ĐIỂM THƯỞNG CÁC PHONG TRÀO */}
+      {movementModalTarget && (() => {
+        const targetClassRecord =
+          Number(movementModalTarget.weekNumber) === Number(selectedWeek)
+            ? emulationRecords.find(r => r.classId === movementModalTarget.classId)
+            : allYearEmulationRecords.find(
+                r =>
+                  r.classId === movementModalTarget.classId &&
+                  Number(r.weekNumber) === Number(movementModalTarget.weekNumber) &&
+                  normalizeAcademicYear(r.schoolYear) === normalizeAcademicYear(selectedYear)
+              );
+        if (!targetClassRecord) return null;
+        const targetWeekInfo = allWeeks.find(w => w.weekNumber === movementModalTarget.weekNumber);
+        const targetWeekLocked =
+          emulationConfig.lockedWeeks?.includes(movementModalTarget.weekNumber) ?? false;
+        const targetCanManage = !targetWeekLocked && hasMovementBonusManageRole;
+
+        return (
+          <MovementBonusModal
+            isOpen={true}
+            onClose={() => setMovementModalTarget(null)}
+            classRecord={targetClassRecord}
+            weekLabel={
+              targetWeekInfo
+                ? `Tuần ${targetWeekInfo.weekNumber} (${targetWeekInfo.startDateStr} – ${targetWeekInfo.endDateStr})`
+                : selectedWeekInfo
+                ? `Tuần ${selectedWeekInfo.weekNumber} (${selectedWeekInfo.startDateStr} – ${selectedWeekInfo.endDateStr})`
+                : undefined
+            }
+            detailedBonuses={getBonusesForClassWeek(
+              movementModalTarget.classId,
+              movementModalTarget.weekNumber
+            )}
+            config={emulationConfig}
+            editorInfo={editorInfo}
+            canManage={targetCanManage}
+            isWeekLocked={targetWeekLocked}
+            initialOpenAddForm={Boolean(movementModalTarget.openAddForm)}
+            onSynced={handleMovementBonusSynced}
+          />
+        );
+      })()}
     </div>
   );
 }

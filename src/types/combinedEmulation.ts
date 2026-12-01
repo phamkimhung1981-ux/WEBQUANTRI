@@ -1,8 +1,11 @@
+import { YouthViolationRecord } from './youthDiscipline';
+import { ClassAcademicEmulationRecord } from './academicEmulation';
+
 export const SCHOOL_YEAR_MONTHS = [9, 10, 11, 12, 1, 2, 3, 4, 5] as const;
 export const SEMESTER_1_MONTHS = [9, 10, 11, 12] as const;
 export const SEMESTER_2_MONTHS = [1, 2, 3, 4, 5] as const;
 
-export type EmulationPeriodMode = 'month' | 'semester_1' | 'semester_2' | 'full_year';
+export type EmulationPeriodMode = 'week' | 'month' | 'semester_1' | 'semester_2' | 'full_year';
 
 export interface CombinedEmulationActor {
   uid: string;
@@ -141,3 +144,75 @@ export interface PeriodCombinedRow {
   classification: string;
   classificationColor: string;
 }
+
+export type WeeklyDataStatus =
+  | 'complete'
+  | 'missing_academic'
+  | 'missing_discipline'
+  | 'missing_both';
+
+export interface WeeklyDisplayRange {
+  weekNumber: number;
+  weekLabel: string; // e.g. 'Tuần 12'
+  mondayStr: string; // 'dd/MM/yyyy' (Thứ Hai)
+  sundayStr: string; // 'dd/MM/yyyy' (Chủ nhật)
+  mondayIso: string; // 'yyyy-MM-dd'
+  sundayIso: string; // 'yyyy-MM-dd'
+  fullRangeText: string; // 'Thứ Hai 23/11/2026 – Chủ nhật 29/11/2026'
+  shortRangeText: string; // '23/11/2026 – 29/11/2026'
+  monthNumber: number; // Tháng đối chiếu tương ứng theo lịch năm học
+}
+
+/**
+ * Kết quả tổng hợp thi đua 1 lớp trong 1 tuần học.
+ * Công thức:
+ * - Điểm tổng hợp tuần = (Điểm nền nếp tuần + Điểm học tập tuần) / 2
+ * - Tỷ trọng 50% nền nếp + 50% học tập, KHÔNG cộng điểm thưởng cuối tháng.
+ * - Lớp chưa có dữ liệu nguồn sẽ giữ null (không tự gán 0 hay 100).
+ */
+export interface WeeklyCombinedRow {
+  classId: string;
+  className: string;
+  grade: number;
+  homeroomTeacherName?: string;
+  weekNumber: number;
+  monthNumber: number;
+  hasDisciplineData: boolean;
+  disciplineScore: number | null;
+  disciplineBaseScore: number;
+  disciplineViolationCount: number;
+  disciplineMinusPoints: number;
+  disciplineViolatingStudentCount: number;
+  disciplineViolations: YouthViolationRecord[];
+  hasAcademicData: boolean;
+  academicScore: number | null;
+  academicRecord: ClassAcademicEmulationRecord | null;
+  hasCompleteData: boolean;
+  dataStatus: WeeklyDataStatus;
+  averageScore: number | null;
+  rank: number | null;
+  classification: string | null;
+  classificationColor: string | null;
+}
+
+export interface WeeklyCombinedStats {
+  totalClasses: number;
+  completeCount: number;
+  missingCount: number;
+  missingDisciplineCount: number;
+  missingAcademicCount: number;
+  missingBothCount: number;
+  leadingClasses: WeeklyCombinedRow[];
+  highestScore: number | null;
+  hasDisciplineWeekData: boolean;
+  hasAcademicWeekData: boolean;
+  isDisciplineWeekLocked: boolean;
+  isAcademicWeekLocked: boolean;
+}
+
+export interface WeeklyCombinedResult {
+  weekRange: WeeklyDisplayRange;
+  rows: WeeklyCombinedRow[];
+  stats: WeeklyCombinedStats;
+}
+

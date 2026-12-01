@@ -20,7 +20,10 @@ import {
   MonthlyEmulationSummary,
   AcademicEmulationEditorInfo,
   AcademicEmulationBatchSaveResult,
-  AcademicEmulationSaveFailure
+  AcademicEmulationSaveFailure,
+  AcademicMovementBonusRecord,
+  AcademicMovementBonusInput,
+  AcademicMovementBonusLog
 } from '../types/academicEmulation';
 import { ClassInfo } from '../types/homeroom';
 import { getWeekInfoByNumber, getWeeksForMonth } from '../utils/schoolWeekUtils';
@@ -37,7 +40,9 @@ const ACADEMIC_RECORDS_TTL_MS = 3 * 60 * 1000;
 
 const COLLECTIONS = {
   RECORDS: 'academic_emulation_records',
-  CONFIG: 'academic_emulation_config'
+  CONFIG: 'academic_emulation_config',
+  MOVEMENT_BONUSES: 'academic_movement_bonuses',
+  MOVEMENT_BONUS_LOGS: 'academic_movement_bonus_logs'
 } as const;
 
 const FIRESTORE_BATCH_LIMIT = 400; // Safe margin below Firestore's 500-op batch limit
@@ -1000,5 +1005,465 @@ export const academicEmulationService = {
     });
 
     return summaries;
+  },
+
+  /**
+   * Read detailed movement bonus records for a school year (weekNumber = 0) or a specific week.
+   * Each movement reward is stored as an independent document in `academic_movement_bonuses`.
+   */
+  async getMovementBonuses(
+    schoolYear: string,
+    weekNumber: number = 0,
+    options?: { force?: boolean }
+  ): Promise<AcademicMovementBonusRecord[]> {
+    const normYear = normalizeAcademicYear(schoolYear);
+    const enDashYear = normYear.replace('-', '–');
+    const colRef = collection(db, COLLECTIONS.MOVEMENT_BONUSES);
+    const cacheKey = `academic:movement_bonuses:${normYear}:w${Number(weekNumber)}`;
+
+    try {
+      return await cachedFirestoreFetch<AcademicMovementBonusRecord[]>(
+        cacheKey,
+        ACADEMIC_RECORDS_TTL_MS,
+        async () => {
+          const targetQuery =
+            weekNumber > 0
+              ? query(colRef, where('weekNumber', '==', Number(weekNumber)))
+              : query(colRef, where('schoolYear', 'in', Array.from(new Set([normYear, enDashYear]))));
+
+          let snap;
+          try {
+            snap = await withStrictTimeout(
+              getDocsFromServer(targetQuery),
+              FIRESTORE_READ_TIMEOUT_MS,
+              'Hết thời gian tải chi tiết điểm thưởng phong trào từ Firestore.'
+            );
+          } catch (serverErr) {
+            if (isQuotaExceededError(serverErr)) throw serverErr;
+            snap = await withStrictTimeout(
+              getDocs(targetQuery),
+              FIRESTORE_READ_TIMEOUT_MS,
+              'Hết thời gian tải chi tiết điểm thưởng phong trào.'
+            );
+          }
+
+          const items: AcademicMovementBonusRecord[] = snap.docs
+            .map(d => {
+              const raw = d.data() as Record<string, any>;
+              return {
+                ...raw,
+                id: raw.id || d.id,
+                schoolYear: normalizeAcademicYear(raw.schoolYear),
+                weekNumber: Number(raw.weekNumber) || 1,
+                monthNumber: Number(raw.monthNumber) || getMonthForSchoolWeek(Number(raw.weekNumber) || 1, normYear),
+                points: Math.max(0, Math.floor(Number(raw.points) || 0)),
+                activityName: String(raw.activityName || '').trim(),
+                achievementContent: String(raw.achievementContent || '').trim(),
+                recordedDate: String(raw.recordedDate || '').trim(),
+                recordedBy: String(raw.recordedBy || '').trim(),
+                recordedByName: String(raw.recordedByName || raw.recordedBy || '').trim(),
+                note: raw.note ? String(raw.note).trim() : '',
+                createdAt: String(raw.createdAt || raw.updatedAt || ''),
+                updatedAt: String(raw.updatedAt || raw.createdAt || '')
+              } as AcademicMovementBonusRecord;
+            })
+            .filter(
+              item =>
+                item.schoolYear === normYear &&
+                (weekNumber === 0 || Number(item.weekNumber) === Number(weekNumber))
+            );
+
+          items.sort((a, b) => {
+            const dateCmp = (b.recordedDate || '').localeCompare(a.recordedDate || '');
+            if (dateCmp !== 0) return dateCmp;
+            return (a.createdAt || '').localeCompare(b.createdAt || '');
+          });
+
+          return items;
+        },
+        { fallback: () => [], force: options?.force }
+      );
+    } catch (e) {
+      reportFirestoreError(e);
+      logStructuredFirestoreError(e, OperationType.LIST, COLLECTIONS.MOVEMENT_BONUSES);
+      return [];
+    }
+  },
+
+  /**
+   * Read audit logs for movement bonus edits of a class/week.
+   */
+  async getMovementBonusLogs(
+    schoolYear: string,
+    weekNumber: number,
+    classId?: string
+  ): Promise<AcademicMovementBonusLog[]> {
+    const normYear = normalizeAcademicYear(schoolYear);
+    const colRef = collection(db, COLLECTIONS.MOVEMENT_BONUS_LOGS);
+
+    try {
+      const targetQuery = query(colRef, where('weekNumber', '==', Number(weekNumber)));
+      let snap;
+      try {
+        snap = await withStrictTimeout(
+          getDocsFromServer(targetQuery),
+          FIRESTORE_READ_TIMEOUT_MS,
+          'Hết thời gian tải lịch sử điểm thưởng phong trào.'
+        );
+      } catch (serverErr) {
+        if (isQuotaExceededError(serverErr)) throw serverErr;
+        snap = await withStrictTimeout(
+          getDocs(targetQuery),
+          FIRESTORE_READ_TIMEOUT_MS,
+          'Hết thời gian tải lịch sử điểm thưởng phong trào.'
+        );
+      }
+
+      const logs = snap.docs
+        .map(d => {
+          const raw = d.data() as Record<string, any>;
+          return {
+            ...raw,
+            id: raw.id || d.id,
+            schoolYear: normalizeAcademicYear(raw.schoolYear),
+            weekNumber: Number(raw.weekNumber) || 1
+          } as AcademicMovementBonusLog;
+        })
+        .filter(
+          l =>
+            l.schoolYear === normYear &&
+            Number(l.weekNumber) === Number(weekNumber) &&
+            (!classId || l.classId === classId)
+        );
+
+      logs.sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
+      return logs;
+    } catch (e) {
+      reportFirestoreError(e);
+      logStructuredFirestoreError(e, OperationType.LIST, COLLECTIONS.MOVEMENT_BONUS_LOGS);
+      return [];
+    }
+  },
+
+  /**
+   * Create or update a movement bonus entry and atomically sync the class's weekly
+   * `movementBonusPoints` (and derived `bonusPoints`, `totalScore`, `classification`)
+   * without touching any other score component or double-counting.
+   */
+  async saveMovementBonusAndSyncClassRecord(params: {
+    baseClassRecord: ClassAcademicEmulationRecord;
+    existingClassBonuses: AcademicMovementBonusRecord[];
+    input: AcademicMovementBonusInput;
+    config: AcademicEmulationConfig;
+    editor?: AcademicEmulationEditorInfo;
+    preserveLegacyPoints?: number;
+  }): Promise<{
+    savedBonus: AcademicMovementBonusRecord;
+    preservedLegacyBonus?: AcademicMovementBonusRecord;
+    updatedClassRecord: ClassAcademicEmulationRecord;
+    updatedClassBonuses: AcademicMovementBonusRecord[];
+    log: AcademicMovementBonusLog;
+  }> {
+    assertBrowserOnline();
+
+    const { baseClassRecord, existingClassBonuses, input, config, editor, preserveLegacyPoints } = params;
+    const normYear = normalizeAcademicYear(baseClassRecord.schoolYear);
+    const weekNumber = Number(baseClassRecord.weekNumber) || 1;
+    const monthNumber = getMonthForSchoolWeek(weekNumber, normYear);
+
+    const activityName = String(input.activityName || '').trim().slice(0, 200);
+    const achievementContent = String(input.achievementContent || '').trim().slice(0, 600);
+    const points = Math.max(0, Math.min(1000, Math.floor(Number(input.points) || 0)));
+    const recordedDate = String(input.recordedDate || '').trim();
+    const note = String(input.note || '').trim().slice(0, 500);
+
+    if (!activityName) throw new Error('Vui lòng nhập tên phong trào hoặc hoạt động.');
+    if (!achievementContent) throw new Error('Vui lòng nhập nội dung thành tích được thưởng.');
+    if (points <= 0) throw new Error('Số điểm thưởng phải là số nguyên lớn hơn 0.');
+    if (!recordedDate) throw new Error('Vui lòng chọn ngày tổ chức hoặc ngày ghi nhận.');
+
+    const now = new Date().toISOString();
+    const performerId = editor?.username || editor?.email || editor?.uid || 'manager';
+    const performerName = String(
+      input.recordedByName?.trim() || editor?.fullName || editor?.username || 'Cán bộ quản lý'
+    ).slice(0, 150);
+    const performerUid = editor?.uid || auth.currentUser?.uid || '';
+
+    const existingTarget = input.id
+      ? existingClassBonuses.find(b => b.id === input.id)
+      : undefined;
+    const isEdit = Boolean(existingTarget);
+
+    const yearKey = normYear.replace(/[^a-zA-Z0-9]/g, '_');
+    const bonusId =
+      existingTarget?.id ||
+      `${yearKey}_w${weekNumber}_${baseClassRecord.classId}_mb_${Date.now()}_${Math.random()
+        .toString(36)
+        .slice(2, 7)}`;
+
+    const savedBonus: AcademicMovementBonusRecord = {
+      id: bonusId,
+      schoolYear: normYear,
+      weekNumber,
+      monthNumber,
+      classId: baseClassRecord.classId,
+      className: baseClassRecord.className,
+      activityName,
+      achievementContent,
+      points,
+      recordedDate,
+      recordedBy: existingTarget?.recordedBy || performerId,
+      recordedByName: performerName,
+      recordedByUid: existingTarget?.recordedByUid || performerUid || undefined,
+      note,
+      isLegacyPreserved: false,
+      createdAt: existingTarget?.createdAt || now,
+      createdBy: existingTarget?.createdBy || performerId,
+      createdByName: existingTarget?.createdByName || editor?.fullName || performerName,
+      createdByUid: existingTarget?.createdByUid || performerUid || undefined,
+      updatedAt: now,
+      updatedBy: performerId,
+      updatedByName: editor?.fullName || performerName,
+      updatedByUid: performerUid || undefined
+    };
+
+    const nextList: AcademicMovementBonusRecord[] = isEdit
+      ? existingClassBonuses.map(b => (b.id === bonusId ? savedBonus : b))
+      : [...existingClassBonuses, savedBonus];
+
+    // Optional: preserve legacy un-itemized movement points as a distinct record so no prior data is lost
+    let preservedLegacyBonus: AcademicMovementBonusRecord | undefined;
+    const safeLegacy = Math.max(0, Math.floor(Number(preserveLegacyPoints) || 0));
+    if (!isEdit && existingClassBonuses.length === 0 && safeLegacy > 0) {
+      const legacyId = `${yearKey}_w${weekNumber}_${baseClassRecord.classId}_mb_legacy_${Date.now()}`;
+      preservedLegacyBonus = {
+        id: legacyId,
+        schoolYear: normYear,
+        weekNumber,
+        monthNumber,
+        classId: baseClassRecord.classId,
+        className: baseClassRecord.className,
+        activityName: 'Điểm thưởng phong trào đã ghi nhận trước đó',
+        achievementContent: 'Bảo toàn điểm thưởng phong trào nhập trước khi bổ sung ghi chú chi tiết',
+        points: safeLegacy,
+        recordedDate,
+        recordedBy: baseClassRecord.updatedBy || performerId,
+        recordedByName: baseClassRecord.updatedByName || performerName,
+        note: 'Có thể chỉnh sửa để cập nhật tên phong trào cụ thể',
+        isLegacyPreserved: true,
+        createdAt: baseClassRecord.updatedAt || now,
+        createdBy: baseClassRecord.updatedBy || performerId,
+        createdByName: baseClassRecord.updatedByName || performerName,
+        updatedAt: now,
+        updatedBy: performerId,
+        updatedByName: editor?.fullName || performerName
+      };
+      nextList.unshift(preservedLegacyBonus);
+    }
+
+    nextList.sort((a, b) => {
+      const dateCmp = (b.recordedDate || '').localeCompare(a.recordedDate || '');
+      if (dateCmp !== 0) return dateCmp;
+      return (a.createdAt || '').localeCompare(b.createdAt || '');
+    });
+
+    const previousTotal = Math.max(0, Math.floor(Number(baseClassRecord.movementBonusPoints) || 0));
+    const newTotal = nextList.reduce(
+      (sum, item) => sum + Math.max(0, Math.floor(Number(item.points) || 0)),
+      0
+    );
+
+    const updatedClassRecord = computeEmulationRecord(
+      {
+        ...baseClassRecord,
+        schoolYear: normYear,
+        weekNumber,
+        movementBonusPoints: newTotal,
+        movementBonusCount: nextList.length
+      },
+      config,
+      editor,
+      { timestamp: now }
+    );
+
+    const logId = `${yearKey}_w${weekNumber}_${baseClassRecord.classId}_log_${Date.now()}_${Math.random()
+      .toString(36)
+      .slice(2, 6)}`;
+
+    const log: AcademicMovementBonusLog = {
+      id: logId,
+      bonusId,
+      schoolYear: normYear,
+      weekNumber,
+      classId: baseClassRecord.classId,
+      className: baseClassRecord.className,
+      action: isEdit ? 'update' : 'create',
+      activityName,
+      previousPoints: isEdit ? existingTarget?.points : 0,
+      newPoints: points,
+      previousTotal,
+      newTotal,
+      summary: isEdit
+        ? `Chỉnh sửa "${activityName}": +${existingTarget?.points || 0}đ → +${points}đ (Tổng phong trào tuần: +${newTotal}đ)`
+        : `Thêm mới "${activityName}" (+${points}đ)${preservedLegacyBonus ? ` • Bảo toàn +${safeLegacy}đ trước đó` : ''} (Tổng phong trào tuần: +${newTotal}đ)`,
+      performedBy: performerId,
+      performedByName: editor?.fullName || performerName,
+      performedByUid: performerUid || undefined,
+      timestamp: now
+    };
+
+    try {
+      const batch = writeBatch(db);
+      batch.set(doc(db, COLLECTIONS.MOVEMENT_BONUSES, savedBonus.id), stripUndefinedFields(savedBonus));
+      if (preservedLegacyBonus) {
+        batch.set(
+          doc(db, COLLECTIONS.MOVEMENT_BONUSES, preservedLegacyBonus.id),
+          stripUndefinedFields(preservedLegacyBonus)
+        );
+      }
+      batch.set(
+        doc(db, COLLECTIONS.RECORDS, updatedClassRecord.id),
+        stripUndefinedFields(updatedClassRecord),
+        { merge: true }
+      );
+      batch.set(doc(db, COLLECTIONS.MOVEMENT_BONUS_LOGS, log.id), stripUndefinedFields(log));
+
+      await withStrictTimeout(
+        batch.commit(),
+        FIRESTORE_WRITE_TIMEOUT_MS,
+        'Hết thời gian chờ lưu điểm thưởng phong trào lên Firestore.'
+      );
+      await confirmDocumentOnServer(COLLECTIONS.RECORDS, updatedClassRecord.id, updatedClassRecord.updatedAt);
+
+      reportFirestoreSuccess();
+      invalidateFirestoreCache(`academic:records:${normYear}:w${weekNumber}`);
+      invalidateFirestoreCache(`academic:records:${normYear}:w0`);
+      invalidateFirestoreCache(`academic:movement_bonuses:${normYear}:w${weekNumber}`);
+      invalidateFirestoreCache(`academic:movement_bonuses:${normYear}:w0`);
+
+      return {
+        savedBonus,
+        preservedLegacyBonus,
+        updatedClassRecord,
+        updatedClassBonuses: nextList,
+        log
+      };
+    } catch (e) {
+      reportFirestoreError(e);
+      logStructuredFirestoreError(e, OperationType.WRITE, `${COLLECTIONS.MOVEMENT_BONUSES}/${bonusId}`);
+      throw e;
+    }
+  },
+
+  /**
+   * Delete a movement bonus record and atomically recalculate the class's weekly
+   * `movementBonusPoints` (and derived totals) on Firestore.
+   */
+  async deleteMovementBonusAndSyncClassRecord(params: {
+    baseClassRecord: ClassAcademicEmulationRecord;
+    existingClassBonuses: AcademicMovementBonusRecord[];
+    bonusId: string;
+    config: AcademicEmulationConfig;
+    editor?: AcademicEmulationEditorInfo;
+  }): Promise<{
+    deletedBonusId: string;
+    updatedClassRecord: ClassAcademicEmulationRecord;
+    updatedClassBonuses: AcademicMovementBonusRecord[];
+    log: AcademicMovementBonusLog;
+  }> {
+    assertBrowserOnline();
+
+    const { baseClassRecord, existingClassBonuses, bonusId, config, editor } = params;
+    const target = existingClassBonuses.find(b => b.id === bonusId);
+    if (!target) {
+      throw new Error('Không tìm thấy bản ghi điểm thưởng phong trào cần xóa.');
+    }
+
+    const normYear = normalizeAcademicYear(baseClassRecord.schoolYear);
+    const weekNumber = Number(baseClassRecord.weekNumber) || 1;
+    const now = new Date().toISOString();
+    const performerId = editor?.username || editor?.email || editor?.uid || 'manager';
+    const performerName = editor?.fullName || editor?.username || 'Cán bộ quản lý';
+    const performerUid = editor?.uid || auth.currentUser?.uid || '';
+
+    const nextList = existingClassBonuses.filter(b => b.id !== bonusId);
+    const previousTotal = Math.max(0, Math.floor(Number(baseClassRecord.movementBonusPoints) || 0));
+    const newTotal = nextList.reduce(
+      (sum, item) => sum + Math.max(0, Math.floor(Number(item.points) || 0)),
+      0
+    );
+
+    const updatedClassRecord = computeEmulationRecord(
+      {
+        ...baseClassRecord,
+        schoolYear: normYear,
+        weekNumber,
+        movementBonusPoints: newTotal,
+        movementBonusCount: nextList.length
+      },
+      config,
+      editor,
+      { timestamp: now }
+    );
+
+    const yearKey = normYear.replace(/[^a-zA-Z0-9]/g, '_');
+    const logId = `${yearKey}_w${weekNumber}_${baseClassRecord.classId}_log_${Date.now()}_${Math.random()
+      .toString(36)
+      .slice(2, 6)}`;
+
+    const log: AcademicMovementBonusLog = {
+      id: logId,
+      bonusId,
+      schoolYear: normYear,
+      weekNumber,
+      classId: baseClassRecord.classId,
+      className: baseClassRecord.className,
+      action: 'delete',
+      activityName: target.activityName,
+      previousPoints: target.points,
+      newPoints: 0,
+      previousTotal,
+      newTotal,
+      summary: `Xóa phong trào "${target.activityName}" (+${target.points}đ) • Tổng phong trào tuần: +${previousTotal}đ → +${newTotal}đ`,
+      performedBy: performerId,
+      performedByName: performerName,
+      performedByUid: performerUid || undefined,
+      timestamp: now
+    };
+
+    try {
+      const batch = writeBatch(db);
+      batch.delete(doc(db, COLLECTIONS.MOVEMENT_BONUSES, bonusId));
+      batch.set(
+        doc(db, COLLECTIONS.RECORDS, updatedClassRecord.id),
+        stripUndefinedFields(updatedClassRecord),
+        { merge: true }
+      );
+      batch.set(doc(db, COLLECTIONS.MOVEMENT_BONUS_LOGS, log.id), stripUndefinedFields(log));
+
+      await withStrictTimeout(
+        batch.commit(),
+        FIRESTORE_WRITE_TIMEOUT_MS,
+        'Hết thời gian chờ xóa điểm thưởng phong trào trên Firestore.'
+      );
+      await confirmDocumentOnServer(COLLECTIONS.RECORDS, updatedClassRecord.id, updatedClassRecord.updatedAt);
+
+      reportFirestoreSuccess();
+      invalidateFirestoreCache(`academic:records:${normYear}:w${weekNumber}`);
+      invalidateFirestoreCache(`academic:records:${normYear}:w0`);
+      invalidateFirestoreCache(`academic:movement_bonuses:${normYear}:w${weekNumber}`);
+      invalidateFirestoreCache(`academic:movement_bonuses:${normYear}:w0`);
+
+      return {
+        deletedBonusId: bonusId,
+        updatedClassRecord,
+        updatedClassBonuses: nextList,
+        log
+      };
+    } catch (e) {
+      reportFirestoreError(e);
+      logStructuredFirestoreError(e, OperationType.DELETE, `${COLLECTIONS.MOVEMENT_BONUSES}/${bonusId}`);
+      throw e;
+    }
   }
 };

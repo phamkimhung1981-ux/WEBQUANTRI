@@ -1,14 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  AlertCircle,
+  ArrowUpRight,
   Award,
   BookOpen,
   Calendar,
+  CalendarRange,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Clock,
   Download,
   Edit3,
+  Eye,
   FileSpreadsheet,
   FileText,
   Filter,
@@ -44,15 +49,23 @@ import {
   exportBonusHistoryToExcel,
   exportMonthlyCombinedToExcel,
   exportMonthlyCombinedToWord,
-  exportPeriodCombinedToExcel
+  exportPeriodCombinedToExcel,
+  exportWeeklyCombinedToExcel,
+  exportWeeklyCombinedToWord
 } from '../utils/combinedEmulationExport';
-import { ACADEMIC_YEARS } from '../utils/schoolWeekUtils';
+import {
+  ACADEMIC_YEARS,
+  getAllWeeksInYear,
+  getCurrentSchoolWeekInfo,
+  getWeeksForMonth
+} from '../utils/schoolWeekUtils';
 import { ClassInfo, Student } from '../types/homeroom';
 import {
   YouthClassificationConfig,
   YouthDisciplineCriterion,
   YouthDisciplineSettings,
-  YouthViolationRecord
+  YouthViolationRecord,
+  YouthWeeklyLockRecord
 } from '../types/youthDiscipline';
 import {
   AcademicEmulationConfig,
@@ -68,10 +81,11 @@ import {
   PeriodCombinedRow,
   SCHOOL_YEAR_MONTHS,
   SEMESTER_1_MONTHS,
-  SEMESTER_2_MONTHS
+  SEMESTER_2_MONTHS,
+  WeeklyCombinedRow
 } from '../types/combinedEmulation';
 
-type ActiveTab = 'month' | 'semester_1' | 'semester_2' | 'full_year' | 'bonus_history';
+type ActiveTab = 'week' | 'month' | 'semester_1' | 'semester_2' | 'full_year' | 'bonus_history';
 
 const BONUS_REASON_PRESETS = [
   'Đạt giải phong trào thi đua cấp trường / cấp tỉnh',
@@ -135,7 +149,10 @@ export default function CombinedEmulation() {
 
   // Bộ lọc chính
   const [selectedYear, setSelectedYear] = useState<string>(ACADEMIC_YEARS[0] || '2026–2027');
-  const [activeTab, setActiveTab] = useState<ActiveTab>('month');
+  const [activeTab, setActiveTab] = useState<ActiveTab>('week');
+  const [selectedWeek, setSelectedWeek] = useState<number>(() =>
+    getCurrentSchoolWeekInfo(new Date(), ACADEMIC_YEARS[0] || '2026–2027').weekNumber
+  );
   const [selectedMonth, setSelectedMonth] = useState<number>(getDefaultSchoolMonth);
   const [selectedGrade, setSelectedGrade] = useState<'ALL' | 10 | 11 | 12>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
@@ -145,6 +162,7 @@ export default function CombinedEmulation() {
   const [classes, setClasses] = useState<ClassInfo[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
   const [violations, setViolations] = useState<YouthViolationRecord[]>([]);
+  const [disciplineWeeklyLocks, setDisciplineWeeklyLocks] = useState<Record<number, YouthWeeklyLockRecord>>({});
   const [criteria, setCriteria] = useState<YouthDisciplineCriterion[]>([]);
   const [disciplineSettings, setDisciplineSettings] = useState<YouthDisciplineSettings>({
     id: 'default',
@@ -185,8 +203,9 @@ export default function CombinedEmulation() {
   const [reasonInput, setReasonInput] = useState<string>('');
   const [noteInput, setNoteInput] = useState<string>('');
 
-  // Modal chi tiết điểm thưởng / phân rã điểm của 1 lớp
+  // Modal chi tiết điểm thưởng / phân rã điểm của 1 lớp (tháng & tuần)
   const [detailRow, setDetailRow] = useState<MonthlyCombinedRow | null>(null);
+  const [weeklyDetailRow, setWeeklyDetailRow] = useState<WeeklyCombinedRow | null>(null);
 
   // Modal nhập điểm thưởng hàng loạt theo tháng
   const [showBatchModal, setShowBatchModal] = useState<boolean>(false);
@@ -229,6 +248,7 @@ export default function CombinedEmulation() {
         loadedCriteria,
         loadedDiscSettings,
         loadedViolations,
+        loadedDiscWeeklyLocks,
         loadedAcadConfig,
         loadedAcadRecords,
         loadedBonuses,
@@ -241,6 +261,7 @@ export default function CombinedEmulation() {
         youthDisciplineService.getCriteria(forceRefresh),
         youthDisciplineService.getSettings(selectedYear),
         youthDisciplineService.getViolations({ schoolYear: selectedYear, forceRefresh }),
+        youthDisciplineService.getAllWeeklyLocks(selectedYear, forceRefresh),
         academicEmulationService.getConfig(selectedYear, { force: forceRefresh }),
         academicEmulationService.getRecords(selectedYear, 0, { force: forceRefresh }),
         combinedEmulationService.getBonusesForYear(selectedYear, forceRefresh),
@@ -254,6 +275,7 @@ export default function CombinedEmulation() {
       setCriteria(loadedCriteria || []);
       if (loadedDiscSettings) setDisciplineSettings(loadedDiscSettings);
       setViolations(loadedViolations || []);
+      setDisciplineWeeklyLocks(loadedDiscWeeklyLocks || {});
       if (loadedAcadConfig) setAcademicConfig(loadedAcadConfig);
       setAcademicRecords(loadedAcadRecords || []);
       setBonuses(loadedBonuses || []);
@@ -273,8 +295,86 @@ export default function CombinedEmulation() {
     setCustomHk2Months(null);
     setCustomYearMonths(null);
     setExpandedPeriodClassId(null);
+    setWeeklyDetailRow(null);
+    setSelectedWeek(getCurrentSchoolWeekInfo(new Date(), selectedYear).weekNumber);
     void loadAllData(false);
-  }, [loadAllData]);
+  }, [loadAllData, selectedYear]);
+
+  // =========================================================================
+  // TỔNG HỢP THEO TUẦN (tính hoàn toàn trong bộ nhớ từ dữ liệu đã tải — 0 lượt đọc thêm)
+  // =========================================================================
+  const currentSchoolWeekNumber = useMemo(
+    () => getCurrentSchoolWeekInfo(new Date(), selectedYear).weekNumber,
+    [selectedYear]
+  );
+
+  const allWeeksWithRange = useMemo(() => {
+    return getAllWeeksInYear(selectedYear).map(w =>
+      combinedEmulationService.getWeeklyDisplayRange(w.weekNumber, selectedYear)
+    );
+  }, [selectedYear]);
+
+  const weekDataAvailability = useMemo(
+    () =>
+      combinedEmulationService.getWeekDataAvailabilityMap({
+        violations,
+        disciplineWeeklyLocks,
+        academicRecords,
+        schoolYear: selectedYear
+      }),
+    [violations, disciplineWeeklyLocks, academicRecords, selectedYear]
+  );
+
+  const weeklyResult = useMemo(() => {
+    return combinedEmulationService.calculateWeeklyCombinedResults({
+      classes,
+      violations,
+      disciplineSettings,
+      disciplineWeeklyLocks,
+      criteria,
+      students,
+      academicRecords,
+      academicConfig,
+      classifications,
+      weekNumber: selectedWeek,
+      schoolYear: selectedYear
+    });
+  }, [
+    classes,
+    violations,
+    disciplineSettings,
+    disciplineWeeklyLocks,
+    criteria,
+    students,
+    academicRecords,
+    academicConfig,
+    classifications,
+    selectedWeek,
+    selectedYear
+  ]);
+
+  const filteredWeeklyRows = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = weeklyResult.rows.filter(row => {
+      if (selectedGrade !== 'ALL' && row.grade !== selectedGrade) return false;
+      if (q) {
+        const inClass = row.className.toLowerCase().includes(q);
+        const inTeacher = (row.homeroomTeacherName || '').toLowerCase().includes(q);
+        if (!inClass && !inTeacher) return false;
+      }
+      return true;
+    });
+
+    if (sortBy === 'className') {
+      return [...list].sort((a, b) => a.className.localeCompare(b.className, 'vi', { numeric: true }));
+    }
+    return list;
+  }, [weeklyResult.rows, selectedGrade, searchQuery, sortBy]);
+
+  const weeksInSelectedMonth = useMemo(
+    () => getWeeksForMonth(selectedMonth, selectedYear),
+    [selectedMonth, selectedYear]
+  );
 
   // Tính kết quả cho cả 9 tháng trong năm học 1 lần duy nhất (đảm bảo không tính trùng giữa tháng / HK / cả năm)
   const monthlyResultsByMonth = useMemo(() => {
@@ -835,6 +935,43 @@ export default function CombinedEmulation() {
             </button>
 
             {/* Xuất báo cáo theo tab đang xem */}
+            {canExportData && activeTab === 'week' && (
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void exportWeeklyCombinedToWord(
+                      filteredWeeklyRows,
+                      weeklyResult.weekRange,
+                      selectedYear,
+                      'BAN GIÁM HIỆU'
+                    )
+                  }
+                  disabled={filteredWeeklyRows.length === 0}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <FileText size={14} />
+                  Xuất Word
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportWeeklyCombinedToExcel(
+                      filteredWeeklyRows,
+                      weeklyResult.weekRange,
+                      selectedYear,
+                      weeklyResult.stats
+                    )
+                  }
+                  disabled={filteredWeeklyRows.length === 0}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <FileSpreadsheet size={14} />
+                  Xuất Excel
+                </button>
+              </>
+            )}
+
             {canExportData && activeTab === 'month' && (
               <>
                 <button
@@ -915,30 +1052,48 @@ export default function CombinedEmulation() {
           <div className="lg:col-span-7 rounded-xl bg-blue-50/80 border border-blue-200/80 px-3.5 py-2.5 flex items-center gap-2.5">
             <Sparkles size={16} className="text-blue-600 shrink-0" />
             <div className="text-xs text-blue-950 leading-relaxed">
-              <span className="font-extrabold">Công thức tháng: </span>
-              <span className="font-semibold">
-                Tổng điểm tháng = (Điểm nền nếp tháng + Điểm học tập tháng) / 2 + Điểm thưởng cuối tháng
-              </span>
+              {activeTab === 'week' ? (
+                <>
+                  <span className="font-extrabold">Công thức tuần: </span>
+                  <span className="font-semibold">
+                    Điểm tổng hợp tuần = (Điểm nền nếp tuần + Điểm học tập tuần) / 2
+                  </span>
+                  <span className="text-blue-800/80">
+                    {' '}
+                    (50% Nền nếp + 50% Học tập · không cộng điểm thưởng cuối tháng)
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className="font-extrabold">Công thức tháng: </span>
+                  <span className="font-semibold">
+                    Tổng điểm tháng = (Điểm nền nếp tháng + Điểm học tập tháng) / 2 + Điểm thưởng cuối tháng
+                  </span>
+                </>
+              )}
             </div>
           </div>
           <div className="lg:col-span-5 rounded-xl bg-emerald-50/80 border border-emerald-200/80 px-3.5 py-2.5 flex items-center gap-2.5">
             <ShieldCheck size={16} className="text-emerald-600 shrink-0" />
             <div className="text-xs text-emerald-950 leading-relaxed">
               <span className="font-extrabold">Bảo toàn dữ liệu nguồn: </span>
-              Điểm thưởng lưu tách biệt, tuyệt đối không làm thay đổi hay cộng vào 2 module Theo dõi lớp &amp; Theo dõi học tập.
+              {activeTab === 'week'
+                ? 'Chỉ đọc dữ liệu thực tế từ Đoàn TN – Nền nếp HS và Theo dõi học tập, không tự quy đổi hay sửa dữ liệu gốc.'
+                : 'Điểm thưởng lưu tách biệt, tuyệt đối không làm thay đổi hay cộng vào 2 module Theo dõi lớp & Theo dõi học tập.'}
             </div>
           </div>
         </div>
       </div>
 
-      {/* MAIN TABS */}
+      {/* MAIN TABS — ĐẶT TAB TỔNG HỢP TUẦN Ở VỊ TRÍ ĐẦU TIÊN */}
       <div className="flex flex-wrap items-center gap-2 bg-white p-2 rounded-2xl border border-slate-200/90 shadow-xs">
         {(
           [
-            { id: 'month', label: 'Tổng hợp Tháng', icon: Trophy },
+            { id: 'week', label: 'Tổng hợp tuần', icon: CalendarRange },
+            { id: 'month', label: 'Tổng hợp tháng', icon: Trophy },
             { id: 'semester_1', label: 'Học kỳ I (T9–T12)', icon: Layers },
             { id: 'semester_2', label: 'Học kỳ II (T1–T5)', icon: Layers },
-            { id: 'full_year', label: 'Tổng hợp Cả năm', icon: Award },
+            { id: 'full_year', label: 'Tổng hợp cả năm', icon: Award },
             { id: 'bonus_history', label: 'Lịch sử điểm thưởng', icon: History }
           ] as { id: ActiveTab; label: string; icon: any }[]
         ).map(tab => {
@@ -982,7 +1137,461 @@ export default function CombinedEmulation() {
       ) : (
         <>
           {/* ============================================================== */}
-          {/* TAB 1: TỔNG HỢP THÁNG & QUẢN LÝ ĐIỂM THƯỞNG CUỐI THÁNG         */}
+          {/* TAB 1: TỔNG HỢP TUẦN (50% NỀN NẾP + 50% HỌC TẬP)              */}
+          {/* ============================================================== */}
+          {activeTab === 'week' && (
+            <div className="space-y-4">
+              {/* THANH CHỌN TUẦN HỌC */}
+              <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 space-y-3.5">
+                <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedWeek(prev => Math.max(1, prev - 1))}
+                      disabled={selectedWeek <= 1}
+                      className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 text-slate-700 hover:text-blue-700 text-xs font-extrabold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      <ChevronLeft size={15} />
+                      Tuần trước
+                    </button>
+
+                    <div className="relative flex items-center">
+                      <CalendarRange
+                        size={15}
+                        className="absolute left-3 text-blue-600 pointer-events-none"
+                      />
+                      <select
+                        value={selectedWeek}
+                        onChange={e => setSelectedWeek(Number(e.target.value))}
+                        className="pl-9 pr-8 py-2 rounded-xl border-2 border-blue-200 bg-blue-50/50 text-xs sm:text-sm font-extrabold text-[#123B78] focus:outline-none focus:border-blue-500 cursor-pointer min-w-[270px]"
+                      >
+                        {allWeeksWithRange.map(w => {
+                          const avail = weekDataAvailability[w.weekNumber];
+                          const tag =
+                            avail?.hasDiscipline && avail?.hasAcademic
+                              ? ' · Đủ 2 nguồn'
+                              : avail?.hasDiscipline
+                                ? ' · Có nền nếp'
+                                : avail?.hasAcademic
+                                  ? ' · Có học tập'
+                                  : '';
+                          return (
+                            <option key={w.weekNumber} value={w.weekNumber}>
+                              {w.weekLabel} ({w.shortRangeText}){tag}
+                            </option>
+                          );
+                        })}
+                      </select>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setSelectedWeek(prev => Math.min(45, prev + 1))}
+                      disabled={selectedWeek >= 45}
+                      className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 text-slate-700 hover:text-blue-700 text-xs font-extrabold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      Tuần tiếp theo
+                      <ChevronRight size={15} />
+                    </button>
+
+                    {selectedWeek !== currentSchoolWeekNumber && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedWeek(currentSchoolWeekNumber)}
+                        className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-bold transition-colors cursor-pointer"
+                      >
+                        <Clock size={13} />
+                        Về tuần hiện tại (Tuần {String(currentSchoolWeekNumber).padStart(2, '0')})
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Đối chiếu sang tháng tương ứng */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedMonth(weeklyResult.weekRange.monthNumber);
+                        setActiveTab('month');
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 hover:border-blue-200 text-xs font-extrabold transition-colors cursor-pointer"
+                      title="Mở bảng Tổng hợp tháng tương ứng để đối chiếu"
+                    >
+                      <span>Đối chiếu Tháng {weeklyResult.weekRange.monthNumber}</span>
+                      <ArrowUpRight size={14} />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Thông tin thời gian cụ thể Thứ Hai – Chủ nhật + tình trạng 2 nguồn dữ liệu */}
+                <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="px-2.5 py-1 rounded-lg bg-[#1457D9] text-white font-black uppercase tracking-wide">
+                      {weeklyResult.weekRange.weekLabel}
+                    </span>
+                    <span className="font-extrabold text-[#123B78]">
+                      {weeklyResult.weekRange.fullRangeText}
+                    </span>
+                    <span className="text-slate-400">•</span>
+                    <span className="font-semibold text-slate-600">
+                      Năm học {selectedYear} (thuộc Tháng {weeklyResult.weekRange.monthNumber})
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+                    <span
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border ${
+                        weeklyResult.stats.hasDisciplineWeekData
+                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                          : 'bg-amber-50 text-amber-800 border-amber-200'
+                      }`}
+                    >
+                      {weeklyResult.stats.hasDisciplineWeekData ? (
+                        <CheckCircle2 size={13} className="text-emerald-600" />
+                      ) : (
+                        <AlertCircle size={13} className="text-amber-600" />
+                      )}
+                      Nền nếp:{' '}
+                      {weeklyResult.stats.isDisciplineWeekLocked
+                        ? 'Đã chốt tuần'
+                        : weeklyResult.stats.hasDisciplineWeekData
+                          ? 'Đã có dữ liệu'
+                          : 'Chưa có dữ liệu'}
+                    </span>
+
+                    <span
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border ${
+                        weeklyResult.stats.missingAcademicCount === 0 && weeklyResult.stats.totalClasses > 0
+                          ? 'bg-violet-50 text-violet-800 border-violet-200'
+                          : weeklyResult.stats.hasAcademicWeekData
+                            ? 'bg-blue-50 text-blue-800 border-blue-200'
+                            : 'bg-amber-50 text-amber-800 border-amber-200'
+                      }`}
+                    >
+                      {weeklyResult.stats.hasAcademicWeekData ? (
+                        <CheckCircle2 size={13} className="text-violet-600" />
+                      ) : (
+                        <AlertCircle size={13} className="text-amber-600" />
+                      )}
+                      Học tập:{' '}
+                      {weeklyResult.stats.totalClasses - weeklyResult.stats.missingAcademicCount}/
+                      {weeklyResult.stats.totalClasses} lớp
+                      {weeklyResult.stats.isAcademicWeekLocked ? ' (Đã khóa)' : ''}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* 5 THẺ THỐNG KÊ TỔNG QUAN TUẦN */}
+              <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">
+                <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs">
+                  <p className="text-[11px] font-bold text-slate-500 uppercase">Tổng số lớp</p>
+                  <p className="text-2xl font-black text-[#123B78] mt-1">
+                    {weeklyResult.stats.totalClasses}
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    {weeklyResult.weekRange.weekLabel} · {selectedYear}
+                  </p>
+                </div>
+
+                <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs">
+                  <p className="text-[11px] font-bold text-slate-500 uppercase">
+                    Số lớp đã có đủ dữ liệu
+                  </p>
+                  <p className="text-2xl font-black text-emerald-600 mt-1">
+                    {weeklyResult.stats.completeCount}
+                    <span className="text-xs font-bold text-slate-400 ml-1">
+                      / {weeklyResult.stats.totalClasses}
+                    </span>
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Đủ cả Nền nếp &amp; Học tập
+                  </p>
+                </div>
+
+                <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs">
+                  <p className="text-[11px] font-bold text-slate-500 uppercase">Lớp dẫn đầu tuần</p>
+                  <p
+                    className="text-xl sm:text-2xl font-black text-blue-700 mt-1 truncate"
+                    title={
+                      weeklyResult.stats.leadingClasses.length > 0
+                        ? weeklyResult.stats.leadingClasses.map(c => `Lớp ${c.className}`).join(', ')
+                        : 'Chưa có lớp đủ dữ liệu'
+                    }
+                  >
+                    {weeklyResult.stats.leadingClasses.length === 0
+                      ? 'Chưa có'
+                      : weeklyResult.stats.leadingClasses.length === 1
+                        ? `Lớp ${weeklyResult.stats.leadingClasses[0].className}`
+                        : weeklyResult.stats.leadingClasses.map(c => c.className).join(', ')}
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    {weeklyResult.stats.leadingClasses.length > 1
+                      ? `Đồng hạng 1 (${weeklyResult.stats.leadingClasses.length} lớp)`
+                      : weeklyResult.stats.leadingClasses.length === 1
+                        ? `Xếp loại: ${weeklyResult.stats.leadingClasses[0].classification}`
+                        : 'Chờ đủ dữ liệu 2 nguồn'}
+                  </p>
+                </div>
+
+                <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs">
+                  <p className="text-[11px] font-bold text-slate-500 uppercase">
+                    Điểm tổng hợp cao nhất
+                  </p>
+                  <p className="text-2xl font-black text-indigo-700 mt-1">
+                    {weeklyResult.stats.highestScore !== null
+                      ? `${formatScoreDisplay(weeklyResult.stats.highestScore)} đ`
+                      : '—'}
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Bình quân 50% Nền nếp + 50% Học tập
+                  </p>
+                </div>
+
+                <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs col-span-2 md:col-span-1">
+                  <p className="text-[11px] font-bold text-slate-500 uppercase">
+                    Số lớp chưa có dữ liệu
+                  </p>
+                  <p
+                    className={`text-2xl font-black mt-1 ${
+                      weeklyResult.stats.missingCount > 0 ? 'text-amber-600' : 'text-slate-400'
+                    }`}
+                  >
+                    {weeklyResult.stats.missingCount}
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    {weeklyResult.stats.missingCount === 0
+                      ? 'Đã đủ dữ liệu toàn trường'
+                      : `Thiếu HT: ${weeklyResult.stats.missingAcademicCount} · Thiếu NN: ${weeklyResult.stats.missingDisciplineCount}`}
+                  </p>
+                </div>
+              </div>
+
+              {/* BỘ LỌC & BẢNG KẾT QUẢ TỔNG HỢP TUẦN (8 CỘT CHUẨN) */}
+              <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
+                <div className="p-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="inline-flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+                      {(['ALL', 10, 11, 12] as const).map(g => (
+                        <button
+                          key={g}
+                          type="button"
+                          onClick={() => setSelectedGrade(g)}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition-colors cursor-pointer ${
+                            selectedGrade === g
+                              ? 'bg-white text-[#1457D9] shadow-xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          {g === 'ALL' ? 'Tất cả khối' : `Khối ${g}`}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="inline-flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+                      <button
+                        type="button"
+                        onClick={() => setSortBy('rank')}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                          sortBy === 'rank' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                        }`}
+                      >
+                        Theo thứ hạng
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSortBy('className')}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                          sortBy === 'className' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                        }`}
+                      >
+                        Theo tên lớp
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="relative w-full sm:w-64">
+                    <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={e => setSearchQuery(e.target.value)}
+                      placeholder="Tìm theo tên lớp, GVCN..."
+                      className="w-full pl-9 pr-3 py-2 text-xs font-medium bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-400"
+                    />
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse min-w-[920px]">
+                    <thead>
+                      <tr className="bg-slate-50/90 border-b border-slate-200 text-[11px] font-extrabold text-slate-600 uppercase tracking-wider">
+                        <th className="py-3.5 px-3 text-center w-14">STT</th>
+                        <th className="py-3.5 px-3">Lớp</th>
+                        <th className="py-3.5 px-3 text-center">Điểm nền nếp tuần</th>
+                        <th className="py-3.5 px-3 text-center">Điểm học tập tuần</th>
+                        <th className="py-3.5 px-3 text-center">Điểm bình quân</th>
+                        <th className="py-3.5 px-3 text-center w-24">Thứ hạng</th>
+                        <th className="py-3.5 px-3 text-center w-36">Xếp loại</th>
+                        <th className="py-3.5 px-3 text-center w-36">Chi tiết kết quả</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-sm">
+                      {filteredWeeklyRows.length === 0 ? (
+                        <tr>
+                          <td colSpan={8} className="py-12 text-center text-slate-400 text-sm font-medium">
+                            Không tìm thấy dữ liệu lớp phù hợp.
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredWeeklyRows.map((row, idx) => (
+                          <tr
+                            key={row.classId}
+                            className={`transition-colors group ${
+                              row.hasCompleteData
+                                ? 'hover:bg-blue-50/40'
+                                : 'bg-slate-50/40 hover:bg-amber-50/30'
+                            }`}
+                          >
+                            {/* 1. STT */}
+                            <td className="py-3 px-3 text-center text-xs font-bold text-slate-500">
+                              {idx + 1}
+                            </td>
+
+                            {/* 2. Lớp */}
+                            <td className="py-3 px-3">
+                              <div className="font-black text-[#123B78] flex items-center gap-1.5">
+                                <span>{row.className}</span>
+                              </div>
+                              {row.homeroomTeacherName && (
+                                <div className="text-[11px] font-medium text-slate-500 truncate max-w-[180px]">
+                                  GVCN: {row.homeroomTeacherName}
+                                </div>
+                              )}
+                            </td>
+
+                            {/* 3. Điểm nền nếp tuần */}
+                            <td className="py-3 px-3 text-center">
+                              {row.disciplineScore !== null ? (
+                                <>
+                                  <span className="font-extrabold text-emerald-700">
+                                    {formatScoreDisplay(row.disciplineScore)}
+                                  </span>
+                                  <div className="text-[10.5px] font-semibold text-slate-500">
+                                    {row.disciplineMinusPoints > 0 ? (
+                                      <span className="text-rose-500">
+                                        -{formatScoreDisplay(row.disciplineMinusPoints)}đ · {row.disciplineViolationCount} lỗi
+                                      </span>
+                                    ) : (
+                                      <span className="text-emerald-600/80">Không vi phạm</span>
+                                    )}
+                                  </div>
+                                </>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-500 text-[11px] font-semibold italic">
+                                  Chưa có dữ liệu
+                                </span>
+                              )}
+                            </td>
+
+                            {/* 4. Điểm học tập tuần */}
+                            <td className="py-3 px-3 text-center">
+                              {row.academicScore !== null ? (
+                                <>
+                                  <span className="font-extrabold text-violet-700">
+                                    {formatScoreDisplay(row.academicScore)}
+                                  </span>
+                                  {row.academicRecord && (
+                                    <div className="text-[10.5px] font-medium text-slate-500">
+                                      <span className="text-emerald-600">
+                                        +{row.academicRecord.bonusPoints || 0}
+                                      </span>
+                                      {' / '}
+                                      <span className="text-rose-500">
+                                        -{row.academicRecord.deductionPoints || 0}
+                                      </span>
+                                    </div>
+                                  )}
+                                </>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-500 text-[11px] font-semibold italic">
+                                  Chưa có dữ liệu
+                                </span>
+                              )}
+                            </td>
+
+                            {/* 5. Điểm bình quân */}
+                            <td className="py-3 px-3 text-center">
+                              {row.averageScore !== null ? (
+                                <span className="inline-flex items-center justify-center px-3 py-1 rounded-lg bg-blue-50 border border-blue-200/80 text-base font-black text-[#1457D9]">
+                                  {formatScoreDisplay(row.averageScore)}
+                                </span>
+                              ) : (
+                                <span className="text-xs font-semibold text-slate-400 italic">
+                                  Chưa đủ dữ liệu
+                                </span>
+                              )}
+                            </td>
+
+                            {/* 6. Thứ hạng */}
+                            <td className="py-3 px-3 text-center">
+                              {row.rank !== null ? (
+                                <span
+                                  className={`inline-flex items-center justify-center w-8 h-8 rounded-full text-xs font-black ${getRankBadgeStyle(row.rank)}`}
+                                >
+                                  {row.rank}
+                                </span>
+                              ) : (
+                                <span className="text-slate-300 font-bold">—</span>
+                              )}
+                            </td>
+
+                            {/* 7. Xếp loại */}
+                            <td className="py-3 px-3 text-center">
+                              {row.classification ? (
+                                <span
+                                  style={getClassificationPillStyle(
+                                    row.classification,
+                                    row.classificationColor || undefined
+                                  )}
+                                  className="inline-flex items-center justify-center px-3 py-1 rounded-lg border text-xs font-extrabold"
+                                >
+                                  {row.classification}
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center justify-center px-2.5 py-1 rounded-lg border border-amber-200 bg-amber-50 text-amber-800 text-[11px] font-bold">
+                                  {row.dataStatus === 'missing_academic'
+                                    ? 'Thiếu học tập'
+                                    : row.dataStatus === 'missing_discipline'
+                                      ? 'Thiếu nền nếp'
+                                      : 'Chưa có dữ liệu'}
+                                </span>
+                              )}
+                            </td>
+
+                            {/* 8. Chi tiết kết quả */}
+                            <td className="py-3 px-3 text-center">
+                              <button
+                                type="button"
+                                onClick={() => setWeeklyDetailRow(row)}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-blue-600 text-slate-700 hover:text-white text-xs font-bold transition-colors cursor-pointer"
+                              >
+                                <Eye size={13} />
+                                <span>Xem chi tiết</span>
+                              </button>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ============================================================== */}
+          {/* TAB 2: TỔNG HỢP THÁNG & QUẢN LÝ ĐIỂM THƯỞNG CUỐI THÁNG         */}
           {/* ============================================================== */}
           {activeTab === 'month' && (
             <div className="space-y-4">
@@ -2247,6 +2856,31 @@ export default function CombinedEmulation() {
                   </p>
                 )}
               </div>
+
+              {weeksInSelectedMonth.length > 0 && (
+                <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2">
+                  <p className="text-[11px] font-extrabold text-slate-600 uppercase">
+                    Đối chiếu kết quả từng tuần thuộc Tháng {selectedMonth}
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {weeksInSelectedMonth.map(wNum => (
+                      <button
+                        key={wNum}
+                        type="button"
+                        onClick={() => {
+                          setDetailRow(null);
+                          setSelectedWeek(wNum);
+                          setActiveTab('week');
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-300 text-xs font-bold text-blue-700 transition-colors cursor-pointer"
+                      >
+                        <span>Tuần {String(wNum).padStart(2, '0')}</span>
+                        <ArrowUpRight size={12} />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
@@ -2563,6 +3197,272 @@ export default function CombinedEmulation() {
                 type="button"
                 onClick={() => setSelectedHistoryBonus(null)}
                 className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold cursor-pointer"
+              >
+                Đóng
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================== */}
+      {/* MODAL 7: CHI TIẾT KẾT QUẢ THI ĐUA TUẦN CỦA 1 LỚP                   */}
+      {/* ================================================================== */}
+      {weeklyDetailRow && (
+        <div className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+            <div className="px-5 py-4 bg-gradient-to-r from-[#123B78] to-[#1457D9] text-white flex items-center justify-between shrink-0">
+              <div>
+                <h3 className="text-sm sm:text-base font-black uppercase">
+                  Chi tiết kết quả thi đua {weeklyResult.weekRange.weekLabel} – Lớp {weeklyDetailRow.className}
+                </h3>
+                <p className="text-[11px] text-blue-100 mt-0.5">
+                  {weeklyResult.weekRange.fullRangeText} · Năm học {selectedYear}
+                  {weeklyDetailRow.homeroomTeacherName
+                    ? ` · GVCN: ${weeklyDetailRow.homeroomTeacherName}`
+                    : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWeeklyDetailRow(null)}
+                className="p-1.5 rounded-lg hover:bg-white/15 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 overflow-y-auto flex-1 text-xs sm:text-sm">
+              {/* Tổng quan công thức 50/50 */}
+              <div className="rounded-xl bg-blue-50/80 border border-blue-200 p-4 space-y-2">
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="bg-white rounded-xl border border-emerald-200/80 p-2.5">
+                    <p className="text-[10.5px] font-bold text-emerald-700 uppercase">Nền nếp (50%)</p>
+                    <p className="text-lg font-black text-emerald-800 mt-0.5">
+                      {weeklyDetailRow.disciplineScore !== null
+                        ? `${formatScoreDisplay(weeklyDetailRow.disciplineScore)} đ`
+                        : 'Chưa có'}
+                    </p>
+                  </div>
+                  <div className="bg-white rounded-xl border border-violet-200/80 p-2.5">
+                    <p className="text-[10.5px] font-bold text-violet-700 uppercase">Học tập (50%)</p>
+                    <p className="text-lg font-black text-violet-800 mt-0.5">
+                      {weeklyDetailRow.academicScore !== null
+                        ? `${formatScoreDisplay(weeklyDetailRow.academicScore)} đ`
+                        : 'Chưa có'}
+                    </p>
+                  </div>
+                  <div className="bg-white rounded-xl border border-blue-300 p-2.5">
+                    <p className="text-[10.5px] font-bold text-blue-700 uppercase">Điểm bình quân</p>
+                    <p className="text-lg font-black text-[#1457D9] mt-0.5">
+                      {weeklyDetailRow.averageScore !== null
+                        ? `${formatScoreDisplay(weeklyDetailRow.averageScore)} đ`
+                        : 'Chưa đủ DL'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
+                  <span className="text-slate-600 font-semibold">
+                    {weeklyDetailRow.hasCompleteData &&
+                    weeklyDetailRow.disciplineScore !== null &&
+                    weeklyDetailRow.academicScore !== null &&
+                    weeklyDetailRow.averageScore !== null
+                      ? `(${formatScoreDisplay(weeklyDetailRow.disciplineScore)} + ${formatScoreDisplay(weeklyDetailRow.academicScore)}) / 2 = ${formatScoreDisplay(weeklyDetailRow.averageScore)} đ`
+                      : 'Chưa thể tính điểm bình quân vì thiếu dữ liệu nguồn.'}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    {weeklyDetailRow.rank !== null && (
+                      <span className="px-2.5 py-0.5 rounded-lg bg-white border border-blue-200 font-extrabold text-[#123B78]">
+                        Hạng #{weeklyDetailRow.rank}
+                      </span>
+                    )}
+                    {weeklyDetailRow.classification ? (
+                      <span
+                        style={getClassificationPillStyle(
+                          weeklyDetailRow.classification,
+                          weeklyDetailRow.classificationColor || undefined
+                        )}
+                        className="px-2.5 py-0.5 rounded-lg border font-extrabold"
+                      >
+                        {weeklyDetailRow.classification}
+                      </span>
+                    ) : (
+                      <span className="px-2.5 py-0.5 rounded-lg border border-amber-200 bg-amber-50 text-amber-800 font-bold">
+                        Chưa xếp loại
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <p className="text-[11px] text-blue-900/75">
+                  Lưu ý: Kết quả tuần chỉ tính 50% Nền nếp + 50% Học tập từ dữ liệu thực tế, không cộng điểm thưởng cuối tháng.
+                </p>
+              </div>
+
+              {/* Chi tiết 2 module nguồn */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* Nguồn 1: Đoàn TN - Nền nếp HS */}
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/30 p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between border-b border-emerald-200/70 pb-2">
+                    <h4 className="text-xs font-black text-emerald-900 uppercase">
+                      1. Đoàn TN – Nền nếp học sinh
+                    </h4>
+                    <span className="text-xs font-black text-emerald-700">
+                      {weeklyDetailRow.disciplineScore !== null
+                        ? `${formatScoreDisplay(weeklyDetailRow.disciplineScore)} đ`
+                        : 'Chưa có dữ liệu'}
+                    </span>
+                  </div>
+
+                  {weeklyDetailRow.hasDisciplineData ? (
+                    <>
+                      <div className="grid grid-cols-3 gap-2 text-center text-[11px]">
+                        <div className="bg-white rounded-lg p-2 border border-emerald-100">
+                          <div className="text-slate-500 font-semibold">Điểm chuẩn</div>
+                          <div className="font-black text-slate-800">
+                            {weeklyDetailRow.disciplineBaseScore} đ
+                          </div>
+                        </div>
+                        <div className="bg-white rounded-lg p-2 border border-emerald-100">
+                          <div className="text-slate-500 font-semibold">Tổng điểm trừ</div>
+                          <div className="font-black text-rose-600">
+                            -{formatScoreDisplay(weeklyDetailRow.disciplineMinusPoints)} đ
+                          </div>
+                        </div>
+                        <div className="bg-white rounded-lg p-2 border border-emerald-100">
+                          <div className="text-slate-500 font-semibold">Lượt / HS lỗi</div>
+                          <div className="font-black text-slate-800">
+                            {weeklyDetailRow.disciplineViolationCount} /{' '}
+                            {weeklyDetailRow.disciplineViolatingStudentCount}
+                          </div>
+                        </div>
+                      </div>
+
+                      {weeklyDetailRow.disciplineViolations.length > 0 ? (
+                        <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
+                          <p className="text-[11px] font-bold text-slate-600">
+                            Danh sách vi phạm trong tuần ({weeklyDetailRow.disciplineViolations.length}):
+                          </p>
+                          {weeklyDetailRow.disciplineViolations.map(v => (
+                            <div
+                              key={v.id}
+                              className="bg-white rounded-lg border border-slate-200/80 px-2.5 py-2 text-[11px] flex items-start justify-between gap-2"
+                            >
+                              <div className="min-w-0">
+                                <p className="font-bold text-slate-800 truncate">
+                                  {v.studentName || 'Tập thể lớp'} · {v.criterionName || v.content}
+                                </p>
+                                <p className="text-slate-500 text-[10.5px]">
+                                  Ngày {v.violationDate || '—'}
+                                  {v.location ? ` · ${v.location}` : ''}
+                                </p>
+                              </div>
+                              <span className="shrink-0 px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 font-black">
+                                -{Math.abs(Number(v.minusPoints) || 0)}đ
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="rounded-lg bg-white border border-emerald-100 p-3 text-center text-xs font-semibold text-emerald-700">
+                          Không có vi phạm nền nếp nào được ghi nhận trong {weeklyResult.weekRange.weekLabel}.
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900">
+                      Chưa có dữ liệu nền nếp được ghi nhận hoặc chốt điểm cho{' '}
+                      <strong>{weeklyResult.weekRange.weekLabel}</strong> tại module Đoàn TN – Nền nếp HS.
+                    </div>
+                  )}
+                </div>
+
+                {/* Nguồn 2: Theo dõi học tập */}
+                <div className="rounded-xl border border-violet-200 bg-violet-50/30 p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between border-b border-violet-200/70 pb-2">
+                    <h4 className="text-xs font-black text-violet-900 uppercase">
+                      2. Theo dõi học tập
+                    </h4>
+                    <span className="text-xs font-black text-violet-700">
+                      {weeklyDetailRow.academicScore !== null
+                        ? `${formatScoreDisplay(weeklyDetailRow.academicScore)} đ`
+                        : 'Chưa có dữ liệu'}
+                    </span>
+                  </div>
+
+                  {weeklyDetailRow.academicRecord ? (
+                    <div className="space-y-2.5 text-xs">
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="bg-white rounded-lg p-2.5 border border-emerald-100">
+                          <div className="text-[10.5px] font-bold text-emerald-700">Tổng điểm cộng</div>
+                          <div className="text-base font-black text-emerald-700">
+                            +{weeklyDetailRow.academicRecord.bonusPoints || 0} đ
+                          </div>
+                          <div className="text-[10.5px] text-slate-500 mt-1 space-y-0.5">
+                            <div>• Điểm 8–10: {weeklyDetailRow.academicRecord.goodMarks || 0} lượt (+{weeklyDetailRow.academicRecord.bonusGoodMarks || 0}đ)</div>
+                            <div>• Ngày học tốt: {weeklyDetailRow.academicRecord.goodDays || 0} (+{weeklyDetailRow.academicRecord.bonusGoodDays || 0}đ)</div>
+                            <div>• Tuần học tốt: {weeklyDetailRow.academicRecord.goodWeeks || 0} (+{weeklyDetailRow.academicRecord.bonusGoodWeeks || 0}đ)</div>
+                            <div>• Thưởng phong trào: +{weeklyDetailRow.academicRecord.movementBonusPoints || 0}đ</div>
+                          </div>
+                        </div>
+
+                        <div className="bg-white rounded-lg p-2.5 border border-rose-100">
+                          <div className="text-[10.5px] font-bold text-rose-700">Tổng điểm trừ</div>
+                          <div className="text-base font-black text-rose-600">
+                            -{weeklyDetailRow.academicRecord.deductionPoints || 0} đ
+                          </div>
+                          <div className="text-[10.5px] text-slate-500 mt-1 space-y-0.5">
+                            <div>
+                              • Giờ học: Tốt {weeklyDetailRow.academicRecord.goodLessons || 0} · Khá {weeklyDetailRow.academicRecord.fairLessons || 0} · TB {weeklyDetailRow.academicRecord.avgLessons || 0} · Yếu {weeklyDetailRow.academicRecord.weakLessons || 0}
+                            </div>
+                            <div>• Điểm dưới 5: {weeklyDetailRow.academicRecord.badMarks || 0} lượt (-{weeklyDetailRow.academicRecord.deductBadMarks || 0}đ)</div>
+                            <div>• Mất trật tự truy bài: {weeklyDetailRow.academicRecord.disorderlyStudents || 0} HS (-{weeklyDetailRow.academicRecord.deductDisorderlyStudents || 0}đ)</div>
+                          </div>
+                        </div>
+                      </div>
+
+                      {weeklyDetailRow.academicRecord.updatedAt && (
+                        <div className="text-[11px] text-slate-500 flex items-center justify-between bg-white rounded-lg border border-slate-200/80 px-2.5 py-1.5">
+                          <span>
+                            Cập nhật:{' '}
+                            <strong className="text-slate-700">
+                              {weeklyDetailRow.academicRecord.updatedByName ||
+                                weeklyDetailRow.academicRecord.updatedBy ||
+                                'Giáo viên trực'}
+                            </strong>
+                          </span>
+                          <span>{formatDateTime(weeklyDetailRow.academicRecord.updatedAt)}</span>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900">
+                      Lớp <strong>{weeklyDetailRow.className}</strong> chưa có bản ghi điểm thi đua học tập cho{' '}
+                      <strong>{weeklyResult.weekRange.weekLabel}</strong> tại module Theo dõi học tập.
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  const targetMonth = weeklyDetailRow.monthNumber;
+                  setWeeklyDetailRow(null);
+                  setSelectedMonth(targetMonth);
+                  setActiveTab('month');
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-extrabold cursor-pointer"
+              >
+                <span>Đối chiếu kết quả Tháng {weeklyDetailRow.monthNumber}</span>
+                <ArrowUpRight size={14} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setWeeklyDetailRow(null)}
+                className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-black text-white text-xs font-bold cursor-pointer"
               >
                 Đóng
               </button>

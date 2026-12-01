@@ -125,6 +125,7 @@
         "badMarks": { "type": "number" },
         "disorderlyStudents": { "type": "number" },
         "movementBonusPoints": { "type": "number" },
+        "movementBonusCount": { "type": "number" },
         "bonusPoints": { "type": "number" },
         "deductionPoints": { "type": "number" },
         "totalScore": { "type": "number" },
@@ -132,6 +133,59 @@
         "updatedAt": { "type": "string" }
       },
       "required": ["id", "schoolYear", "weekNumber", "classId", "className"]
+    },
+    "academic_movement_bonuses": {
+      "title": "Academic Movement Bonus",
+      "description": "Bản ghi chi tiết từng điểm thưởng phong trào của lớp theo tuần trong module Theo dõi học tập",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "schoolYear": { "type": "string" },
+        "weekNumber": { "type": "number" },
+        "monthNumber": { "type": "number" },
+        "classId": { "type": "string" },
+        "className": { "type": "string" },
+        "activityName": { "type": "string", "maxLength": 200 },
+        "achievementContent": { "type": "string", "maxLength": 600 },
+        "points": { "type": "number" },
+        "recordedDate": { "type": "string" },
+        "recordedBy": { "type": "string" },
+        "recordedByName": { "type": "string", "maxLength": 150 },
+        "recordedByUid": { "type": "string" },
+        "note": { "type": "string", "maxLength": 500 },
+        "isLegacyPreserved": { "type": "boolean" },
+        "createdAt": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "createdByName": { "type": "string" },
+        "updatedAt": { "type": "string" },
+        "updatedBy": { "type": "string" },
+        "updatedByName": { "type": "string" }
+      },
+      "required": ["id", "schoolYear", "weekNumber", "classId", "className", "activityName", "achievementContent", "points", "recordedDate", "recordedByName", "createdAt", "updatedAt"]
+    },
+    "academic_movement_bonus_logs": {
+      "title": "Academic Movement Bonus Log",
+      "description": "Lịch sử thêm, sửa, xóa điểm thưởng phong trào của từng lớp theo tuần",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "bonusId": { "type": "string" },
+        "schoolYear": { "type": "string" },
+        "weekNumber": { "type": "number" },
+        "classId": { "type": "string" },
+        "className": { "type": "string" },
+        "action": { "type": "string", "enum": ["create", "update", "delete"] },
+        "activityName": { "type": "string" },
+        "previousPoints": { "type": "number" },
+        "newPoints": { "type": "number" },
+        "previousTotal": { "type": "number" },
+        "newTotal": { "type": "number" },
+        "summary": { "type": "string" },
+        "performedBy": { "type": "string" },
+        "performedByName": { "type": "string" },
+        "timestamp": { "type": "string" }
+      },
+      "required": ["id", "bonusId", "schoolYear", "weekNumber", "classId", "action", "activityName", "summary", "performedByName", "timestamp"]
     }
   },
   "firestore": {
@@ -142,6 +196,14 @@
     "/academic_emulation_records/{recordId}": {
       "schema": "academic_emulation_records",
       "description": "Weekly academic emulation records per class including movementBonusPoints"
+    },
+    "/academic_movement_bonuses/{bonusId}": {
+      "schema": "academic_movement_bonuses",
+      "description": "Detailed individual movement bonus entries per class, week, and school year"
+    },
+    "/academic_movement_bonus_logs/{logId}": {
+      "schema": "academic_movement_bonus_logs",
+      "description": "Audit logs of creating, editing, and deleting movement bonus entries"
     },
     "/monthly_emulation_bonuses/{bonusId}": {
       "schema": "monthly_emulation_bonuses",
