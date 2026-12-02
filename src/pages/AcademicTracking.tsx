@@ -46,7 +46,11 @@ import {
   academicEmulationService,
   computeEmulationRecord,
   classifyAcademicFirestoreError,
-  normalizeAcademicYear
+  normalizeAcademicYear,
+  buildEmulationConfigDocId,
+  classifyAcademicScore,
+  getAcademicClassificationBadgeClass,
+  formatClassificationRuleSummary
 } from '../services/academicEmulationService';
 import { StudentAcademicRecord, SemesterType, ClassAcademicSummary, SubjectScore } from '../types/academic';
 import {
@@ -58,9 +62,13 @@ import {
   AcademicEmulationEditorInfo,
   AcademicEmulationBatchSaveResult,
   AcademicEmulationSaveFailure,
-  AcademicMovementBonusRecord
+  AcademicMovementBonusRecord,
+  AcademicClassificationConfig,
+  AcademicClassificationTier,
+  createDefaultAcademicClassificationTiers
 } from '../types/academicEmulation';
 import { MovementBonusModal, formatDateVN } from '../components/academic/MovementBonusModal';
+import { AcademicClassificationConfigModal } from '../components/academic/AcademicClassificationConfigModal';
 import { ClassInfo, Student } from '../types/homeroom';
 import { ACADEMIC_YEARS, getAllWeeksInYear, getWeeksForMonth } from '../utils/schoolWeekUtils';
 
@@ -171,6 +179,19 @@ export default function AcademicTrackingPage() {
   const moduleCanLock = canLock('academic_tracking');
 
   const isAdmin = isSystemAdmin || user?.id === 'admin' || user?.role === 'admin' || user?.role === 'BGH' || (user?.position || '').toLowerCase().includes('hiệu trưởng');
+  // Chỉ tài khoản Quản trị hệ thống và Ban Giám hiệu (BGH) mới có quyền thay đổi cấu hình xếp loại học tập
+  const canConfigureClassification = useMemo(
+    () =>
+      Boolean(
+        isSystemAdmin ||
+          isBGH ||
+          user?.id === 'admin' ||
+          user?.role === 'admin' ||
+          user?.role === 'BGH' ||
+          (user?.position || '').toLowerCase().includes('hiệu trưởng')
+      ),
+    [isSystemAdmin, isBGH, user]
+  );
   // Chỉ tài khoản có quyền quản lý (Admin, BGH, Đoàn TN hoặc được phân quyền phê duyệt/khóa) mới được thêm, sửa, xóa điểm thưởng phong trào; GVCN chỉ được xem chi tiết
   const hasMovementBonusManageRole = useMemo(
     () => Boolean(isAdmin || isBGH || isDoan || moduleCanApprove || moduleCanLock),
@@ -228,6 +249,12 @@ export default function AcademicTrackingPage() {
   const [selectedClassForMonthDetail, setSelectedClassForMonthDetail] = useState<MonthlyEmulationSummary | null>(null);
   const [isMonthlyFormulaModalOpen, setIsMonthlyFormulaModalOpen] = useState<boolean>(false);
   const [emulationConfig, setEmulationConfig] = useState<AcademicEmulationConfig>(DEFAULT_EMULATION_CONFIG);
+  const [classificationConfig, setClassificationConfig] = useState<AcademicClassificationConfig>(() => ({
+    id: buildEmulationConfigDocId('2026–2027'),
+    schoolYear: normalizeAcademicYear('2026–2027'),
+    tiers: createDefaultAcademicClassificationTiers()
+  }));
+  const [isClassificationConfigModalOpen, setIsClassificationConfigModalOpen] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
   const [loadErrorMessage, setLoadErrorMessage] = useState<string | null>(null);
   const [toastState, setToastState] = useState<{ message: string; type: 'success' | 'error' | 'warning' } | null>(null);
@@ -252,6 +279,7 @@ export default function AcademicTrackingPage() {
   // Refs to prevent stale closures, race conditions, and duplicate/out-of-order writes
   const emulationRecordsRef = useRef<ClassAcademicEmulationRecord[]>([]);
   const emulationConfigRef = useRef<AcademicEmulationConfig>(DEFAULT_EMULATION_CONFIG);
+  const classificationConfigRef = useRef<AcademicClassificationConfig>(classificationConfig);
   const dirtyClassIdsRef = useRef<Set<string>>(new Set());
   const classEditVersionRef = useRef<Map<string, number>>(new Map());
   const globalEditVersionRef = useRef<number>(0);
@@ -268,6 +296,10 @@ export default function AcademicTrackingPage() {
   useEffect(() => {
     emulationConfigRef.current = emulationConfig;
   }, [emulationConfig]);
+
+  useEffect(() => {
+    classificationConfigRef.current = classificationConfig;
+  }, [classificationConfig]);
 
   useEffect(() => {
     activeScopeKeyRef.current = `${normalizeAcademicYear(selectedYear)}__w${selectedWeek}`;
@@ -376,14 +408,19 @@ export default function AcademicTrackingPage() {
       setStudents(stuList);
       setRecords(recList);
 
-      const cfg = await academicEmulationService.getConfig(selectedYear);
+      const [cfg, clsCfg] = await Promise.all([
+        academicEmulationService.getConfig(selectedYear),
+        academicEmulationService.getClassificationConfig(selectedYear)
+      ]);
       if (currentSeq !== loadSeqRef.current) return;
       setEmulationConfig(cfg);
       setFormConfig(cfg);
       emulationConfigRef.current = cfg;
+      setClassificationConfig(clsCfg);
+      classificationConfigRef.current = clsCfg;
 
       // Read-only load from Firestore: never overwrites server data with zeros
-      const weekData = await academicEmulationService.loadWeekRecords(clsList, selectedYear, selectedWeek, cfg);
+      const weekData = await academicEmulationService.loadWeekRecords(clsList, selectedYear, selectedWeek, cfg, clsCfg);
       if (currentSeq !== loadSeqRef.current || activeScopeKeyRef.current !== scopeKey) return;
 
       setEmulationRecords(weekData.records);
@@ -402,7 +439,21 @@ export default function AcademicTrackingPage() {
         academicEmulationService.getMovementBonuses(selectedYear, 0)
       ]);
       if (currentSeq !== loadSeqRef.current) return;
-      setAllYearEmulationRecords(allYearEmu);
+      const lockedSet = new Set((cfg.lockedWeeks || []).map(w => Number(w)));
+      const normalizedYearEmu = allYearEmu.map(r => {
+        const isLockedRec = lockedSet.has(Number(r.weekNumber));
+        if (isLockedRec && r.classification && String(r.classification).trim()) {
+          return r;
+        }
+        const score = Number.isFinite(Number(r.totalScore))
+          ? Number(r.totalScore)
+          : Number(r.bonusPoints ?? 0) - Number(r.deductionPoints ?? 0);
+        return {
+          ...r,
+          classification: classifyAcademicScore(score, clsCfg)
+        };
+      });
+      setAllYearEmulationRecords(normalizedYearEmu);
       setAllYearMovementBonuses(allYearMovements);
 
       if (clsList.length > 0 && !formClassId) {
@@ -688,7 +739,8 @@ export default function AcademicTrackingPage() {
         const result = await academicEmulationService.saveWeekRecordsBatch(
           recordsToSave,
           emulationConfigRef.current,
-          editorInfo
+          editorInfo,
+          classificationConfigRef.current
         );
 
         // Merge confirmed saved records into yearly state
@@ -895,7 +947,10 @@ export default function AcademicTrackingPage() {
       },
       emulationConfigRef.current,
       editorInfo,
-      { preserveUpdatedAt: true }
+      {
+        preserveUpdatedAt: true,
+        classificationConfig: classificationConfigRef.current
+      }
     );
 
     const nextList = [...latestList];
@@ -951,12 +1006,189 @@ export default function AcademicTrackingPage() {
       setEmulationConfig(savedCfg);
       emulationConfigRef.current = savedCfg;
       setIsConfigModalOpen(false);
-      showToast('Đã lưu cấu hình điểm và ngưỡng xếp loại thi đua lên Firestore!', 'success');
+      showToast('Đã lưu cấu hình thang điểm thi đua lên Firestore!', 'success');
       loadData();
     } catch (e) {
       const detail = classifyAcademicFirestoreError(e);
       showToast(`Lỗi lưu cấu hình: ${detail.message}`, 'error');
     }
+  };
+
+  const handleSaveClassificationConfig = async (newTiers: AcademicClassificationTier[]) => {
+    if (!canConfigureClassification) {
+      const msg = 'Chỉ tài khoản Quản trị hệ thống và Ban Giám hiệu được quyền thay đổi cấu hình xếp loại.';
+      showToast(msg, 'error');
+      throw new Error(msg);
+    }
+
+    const normYear = normalizeAcademicYear(selectedYear);
+    const savedCfg = await academicEmulationService.saveClassificationConfig(
+      {
+        id: buildEmulationConfigDocId(normYear),
+        schoolYear: normYear,
+        tiers: newTiers
+      },
+      editorInfo
+    );
+
+    setClassificationConfig(savedCfg);
+    classificationConfigRef.current = savedCfg;
+
+    const lockedSet = new Set((emulationConfigRef.current.lockedWeeks || []).map(w => Number(w)));
+    const isCurrentLocked = lockedSet.has(Number(selectedWeek));
+
+    // 1. Immediately refresh classification in memory for the current week IF it is NOT locked
+    if (!isCurrentLocked) {
+      const nextCurrentRecords = emulationRecordsRef.current.map(rec => ({
+        ...rec,
+        classification: classifyAcademicScore(getRecordTotalScore(rec), savedCfg)
+      }));
+      emulationRecordsRef.current = nextCurrentRecords;
+      setEmulationRecords(nextCurrentRecords);
+    }
+
+    // 2. Immediately refresh classification in memory for all unlocked weeks in the year (preserve locked weeks!)
+    const unlockedWeeksWithData = new Set<number>();
+    if (!isCurrentLocked) {
+      unlockedWeeksWithData.add(Number(selectedWeek));
+    }
+
+    setAllYearEmulationRecords(prev =>
+      prev.map(rec => {
+        const wNum = Number(rec.weekNumber);
+        if (lockedSet.has(wNum)) {
+          return rec;
+        }
+        unlockedWeeksWithData.add(wNum);
+        return {
+          ...rec,
+          classification: classifyAcademicScore(getRecordTotalScore(rec), savedCfg)
+        };
+      })
+    );
+
+    // 3. Persist ONLY the `classification` field on Firestore for already-saved unlocked weeks
+    const unlockedWeekNumbers = Array.from(unlockedWeeksWithData).sort((a, b) => a - b);
+    let persistedCount = 0;
+    if (unlockedWeekNumbers.length > 0) {
+      const reclassResult = await academicEmulationService.reclassifyRecordsForWeeks({
+        schoolYear: normYear,
+        weekNumbers: unlockedWeekNumbers,
+        classificationConfig: savedCfg,
+        editor: editorInfo
+      });
+      persistedCount = reclassResult.updatedCount;
+
+      if (reclassResult.updatedRecords.length > 0) {
+        const updatedById = new Map(reclassResult.updatedRecords.map(r => [r.id, r]));
+        setAllYearEmulationRecords(prev =>
+          prev.map(r => updatedById.get(r.id) || r)
+        );
+        if (!isCurrentLocked) {
+          const syncedCurrent = emulationRecordsRef.current.map(r => {
+            if (dirtyClassIdsRef.current.has(r.classId)) return r;
+            return updatedById.get(r.id) || r;
+          });
+          emulationRecordsRef.current = syncedCurrent;
+          setEmulationRecords(syncedCurrent);
+        }
+      }
+    }
+
+    const lockedNotice =
+      lockedSet.size > 0
+        ? ` (${lockedSet.size} tuần đã khóa được giữ nguyên dữ liệu lịch sử).`
+        : '.';
+    showToast(
+      persistedCount > 0
+        ? `Đã lưu cấu hình xếp loại lên Firestore và đồng bộ ${persistedCount} bản ghi các tuần đang mở${lockedNotice}`
+        : `Đã lưu cấu hình xếp loại học tập lên Firestore và áp dụng ngay cho bảng thi đua${lockedNotice}`,
+      'success'
+    );
+  };
+
+  const handleApplyClassificationToLockedWeeks = async (
+    targetLockedWeeks: number[],
+    tiersToApply: AcademicClassificationTier[]
+  ): Promise<{ updatedCount: number; weekNumbers: number[] }> => {
+    if (!canConfigureClassification) {
+      const msg = 'Chỉ tài khoản Quản trị hệ thống và Ban Giám hiệu được quyền áp dụng lại xếp loại cho tuần đã khóa.';
+      showToast(msg, 'error');
+      throw new Error(msg);
+    }
+
+    const normYear = normalizeAcademicYear(selectedYear);
+    const savedCfg = await academicEmulationService.saveClassificationConfig(
+      {
+        id: buildEmulationConfigDocId(normYear),
+        schoolYear: normYear,
+        tiers: tiersToApply
+      },
+      editorInfo
+    );
+
+    setClassificationConfig(savedCfg);
+    classificationConfigRef.current = savedCfg;
+
+    const lockedSet = new Set((emulationConfigRef.current.lockedWeeks || []).map(w => Number(w)));
+    const validTargetLockedWeeks = Array.from(
+      new Set(targetLockedWeeks.map(w => Number(w)).filter(w => lockedSet.has(w)))
+    ).sort((a, b) => a - b);
+
+    if (validTargetLockedWeeks.length === 0) {
+      showToast('Không có tuần đã khóa hợp lệ nào được chọn.', 'warning');
+      return { updatedCount: 0, weekNumbers: [] };
+    }
+
+    // Reclassify ONLY the `classification` field for selected locked weeks — NEVER unlocks or modifies scores
+    const reclassResult = await academicEmulationService.reclassifyRecordsForWeeks({
+      schoolYear: normYear,
+      weekNumbers: validTargetLockedWeeks,
+      classificationConfig: savedCfg,
+      editor: editorInfo
+    });
+
+    const updatedById = new Map(reclassResult.updatedRecords.map(r => [r.id, r]));
+    const targetSet = new Set(validTargetLockedWeeks);
+
+    setAllYearEmulationRecords(prev =>
+      prev.map(rec => {
+        const synced = updatedById.get(rec.id);
+        if (synced) return synced;
+        const wNum = Number(rec.weekNumber);
+        // Also keep unlocked weeks aligned with the newly saved config
+        if (!lockedSet.has(wNum) || targetSet.has(wNum)) {
+          return {
+            ...rec,
+            classification: classifyAcademicScore(getRecordTotalScore(rec), savedCfg)
+          };
+        }
+        return rec;
+      })
+    );
+
+    if (targetSet.has(Number(selectedWeek)) || !lockedSet.has(Number(selectedWeek))) {
+      const nextCurrent = emulationRecordsRef.current.map(rec => {
+        const synced = updatedById.get(rec.id);
+        if (synced) return synced;
+        return {
+          ...rec,
+          classification: classifyAcademicScore(getRecordTotalScore(rec), savedCfg)
+        };
+      });
+      emulationRecordsRef.current = nextCurrent;
+      setEmulationRecords(nextCurrent);
+    }
+
+    showToast(
+      `Đã cập nhật xếp loại cho ${reclassResult.updatedCount} bản ghi thuộc ${validTargetLockedWeeks.map(w => `Tuần ${w}`).join(', ')} (trạng thái khóa và điểm số được bảo toàn 100%).`,
+      'success'
+    );
+
+    return {
+      updatedCount: reclassResult.updatedCount,
+      weekNumbers: validTargetLockedWeeks
+    };
   };
 
   const openAddModal = () => {
@@ -1094,7 +1326,7 @@ export default function AcademicTrackingPage() {
         escapeCsvCell(`+${r.bonusPoints || 0}`),
         escapeCsvCell(`-${r.deductionPoints || 0}`),
         escapeCsvCell(getRecordTotalScore(r)),
-        escapeCsvCell(r.classification || 'Đạt'),
+        escapeCsvCell(r.classification?.trim() || classifyAcademicScore(getRecordTotalScore(r), classificationConfig)),
         escapeCsvCell(`Hạng ${rank}`)
       ].join(',') + '\n';
     });
@@ -1127,7 +1359,7 @@ export default function AcademicTrackingPage() {
         <td style="text-align:center; font-weight:bold; color:#047857;">+${r.bonusPoints || 0}</td>
         <td style="text-align:center; font-weight:bold; color:#b91c1c;">-${r.deductionPoints || 0}</td>
         <td style="text-align:center; font-weight:bold; font-size:14px; color:#1e3a8a;">${getRecordTotalScore(r)}</td>
-        <td style="text-align:center; font-weight:bold;">${escapeHtmlText(r.classification || 'Đạt')}</td>
+        <td style="text-align:center; font-weight:bold;">${escapeHtmlText(r.classification?.trim() || classifyAcademicScore(getRecordTotalScore(r), classificationConfig))}</td>
         <td style="text-align:center; font-weight:bold; color:#b45309;">Hạng ${rank}</td>
       </tr>
     `;
@@ -1251,6 +1483,7 @@ export default function AcademicTrackingPage() {
           <p>- Mất trật tự giờ truy bài: -1đ/học sinh.</p>
           <p>- Điểm 8, 9, 10: +2đ/lượt | Ngày học tốt (100% giờ tốt): +10đ/ngày | Tuần học tốt (100% giờ tốt, không có giờ khá/tb/yếu): +20đ/tuần | Điểm thưởng các phong trào: cộng trực tiếp theo tổng các hoạt động được ghi nhận trong tuần.</p>
           <p>- Tổng điểm đạt được = Điểm cộng - Điểm trừ.</p>
+          <p>- Quy định xếp loại học tập: ${escapeHtmlText(formatClassificationRuleSummary(classificationConfig))}.</p>
         </div>
       </body>
       </html>
@@ -1273,9 +1506,10 @@ export default function AcademicTrackingPage() {
       selectedMonth,
       selectedYear,
       emulationConfig,
-      activeWeeksForMonth
+      activeWeeksForMonth,
+      classificationConfig
     );
-  }, [classes, allYearEmulationRecords, selectedMonth, selectedYear, emulationConfig, activeWeeksForMonth]);
+  }, [classes, allYearEmulationRecords, selectedMonth, selectedYear, emulationConfig, activeWeeksForMonth, classificationConfig]);
 
   const toggleMonthWeek = (weekNum: number) => {
     setActiveWeeksForMonth(prev => {
@@ -1488,7 +1722,7 @@ export default function AcademicTrackingPage() {
         <div class="rule">
           <p><strong>* Nguyên tắc tính điểm thi đua theo tháng:</strong></p>
           <p>- Điểm tháng của mỗi lớp là trung bình cộng điểm đạt được của các tuần trong tháng: <em>Điểm TB Tháng = (Tổng điểm các tuần) / (Số tuần tính)</em>.</p>
-          <p>- Ngưỡng xếp loại: Tốt (&ge; ${emulationConfig.thresholdExcellent}đ), Khá (&ge; ${emulationConfig.thresholdGood}đ), Đạt (&ge; ${emulationConfig.thresholdPass}đ), Chưa đạt (&lt; ${emulationConfig.thresholdPass}đ).</p>
+          <p>- Ngưỡng xếp loại: ${escapeHtmlText(formatClassificationRuleSummary(classificationConfig))}.</p>
           <p>- Thứ hạng: Xếp theo điểm bình quân tháng từ cao xuống thấp.</p>
         </div>
       </body>
@@ -1746,10 +1980,21 @@ export default function AcademicTrackingPage() {
                   type="button"
                   onClick={() => setIsConfigModalOpen(true)}
                   className="px-3 py-1.5 bg-slate-700 hover:bg-slate-800 text-white text-xs font-bold rounded-xl shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
-                  title="Cấu hình thang điểm và ngưỡng xếp loại"
+                  title="Cấu hình thang điểm cộng và điểm trừ"
                 >
                   <Settings size={14} />
                   <span>Cấu hình điểm</span>
+                </button>
+              )}
+              {canConfigureClassification && (
+                <button
+                  type="button"
+                  onClick={() => setIsClassificationConfigModalOpen(true)}
+                  className="px-3 py-1.5 bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold rounded-xl shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
+                  title="Cấu hình mức điểm và tên xếp loại học tập (Quản trị hệ thống & Ban Giám hiệu)"
+                >
+                  <Settings size={14} />
+                  <span>Cấu hình xếp loại</span>
                 </button>
               )}
               {(isAdmin || moduleCanEdit) && (
@@ -2277,14 +2522,21 @@ export default function AcademicTrackingPage() {
                       </td>
                       {/* Xếp loại */}
                       <td className="py-2.5 px-3 border-r border-slate-300 font-bold">
-                        <span className={`px-2.5 py-1 rounded-full text-xs font-black inline-block ${
-                          r.classification === 'Tốt' ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' :
-                          r.classification === 'Khá' ? 'bg-blue-100 text-blue-800 border border-blue-300' :
-                          r.classification === 'Đạt' ? 'bg-amber-100 text-amber-800 border border-amber-300' :
-                          'bg-rose-100 text-rose-800 border border-rose-300'
-                        }`}>
-                          {r.classification || 'Đạt'}
-                        </span>
+                        {(() => {
+                          const clsLabel =
+                            r.classification?.trim() ||
+                            classifyAcademicScore(getRecordTotalScore(r), classificationConfig);
+                          return (
+                            <span
+                              className={`px-2.5 py-1 rounded-full text-xs font-black inline-block ${getAcademicClassificationBadgeClass(
+                                clsLabel,
+                                classificationConfig.tiers
+                              )}`}
+                            >
+                              {clsLabel}
+                            </span>
+                          );
+                        })()}
                       </td>
                       {/* Thứ hạng */}
                       <td className="py-2.5 px-2 font-black">
@@ -2384,6 +2636,17 @@ export default function AcademicTrackingPage() {
                   <Calculator size={14} />
                   <span>Công thức tính</span>
                 </button>
+                {canConfigureClassification && (
+                  <button
+                    type="button"
+                    onClick={() => setIsClassificationConfigModalOpen(true)}
+                    className="px-3 py-1.5 bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold rounded-xl shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
+                    title="Cấu hình mức điểm và tên xếp loại học tập (Quản trị hệ thống & Ban Giám hiệu)"
+                  >
+                    <Settings size={14} />
+                    <span>Cấu hình xếp loại</span>
+                  </button>
+                )}
                 {(isAdmin || moduleCanExport) && (
                   <>
                     <button
@@ -2507,18 +2770,50 @@ export default function AcademicTrackingPage() {
                   <span className="text-xs font-bold uppercase tracking-wider">Xếp Loại Thi Đua</span>
                   <Award size={18} className="text-emerald-600" />
                 </div>
-                <div className="text-sm font-black text-emerald-950 space-x-1.5">
-                  <span className="text-emerald-700">{monthlySummaries.filter(s => s.classification === 'Tốt').length} Tốt</span>
-                  <span className="text-slate-400">•</span>
-                  <span className="text-blue-700">{monthlySummaries.filter(s => s.classification === 'Khá').length} Khá</span>
-                  <span className="text-slate-400">•</span>
-                  <span className="text-amber-700">{monthlySummaries.filter(s => s.classification === 'Đạt').length} Đạt</span>
-                </div>
-                <p className="text-[11px] font-semibold text-emerald-700">
-                  {monthlySummaries.filter(s => s.classification === 'Chưa đạt').length > 0
-                    ? `${monthlySummaries.filter(s => s.classification === 'Chưa đạt').length} lớp chưa đạt`
-                    : '100% lớp đạt chuẩn thi đua'}
-                </p>
+                {(() => {
+                  const tiers = classificationConfig.tiers;
+                  const topTiers = tiers.slice(0, Math.max(1, tiers.length - 1));
+                  const lowestTier = tiers.length > 1 ? tiers[tiers.length - 1] : null;
+                  const lowestCount = lowestTier
+                    ? monthlySummaries.filter(s => s.classification === lowestTier.label).length
+                    : 0;
+                  return (
+                    <>
+                      <div className="text-sm font-black text-emerald-950 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                        {topTiers.map((tier, idx) => {
+                          const cnt = monthlySummaries.filter(s => s.classification === tier.label).length;
+                          const colorText =
+                            tier.color === 'emerald'
+                              ? 'text-emerald-700'
+                              : tier.color === 'blue'
+                              ? 'text-blue-700'
+                              : tier.color === 'amber'
+                              ? 'text-amber-700'
+                              : tier.color === 'violet'
+                              ? 'text-violet-700'
+                              : tier.color === 'rose'
+                              ? 'text-rose-700'
+                              : 'text-slate-700';
+                          return (
+                            <React.Fragment key={tier.id}>
+                              {idx > 0 && <span className="text-slate-400">•</span>}
+                              <span className={colorText}>
+                                {cnt} {tier.label}
+                              </span>
+                            </React.Fragment>
+                          );
+                        })}
+                      </div>
+                      <p className="text-[11px] font-semibold text-emerald-700">
+                        {lowestTier
+                          ? lowestCount > 0
+                            ? `${lowestCount} lớp xếp loại ${lowestTier.label}`
+                            : `0 lớp xếp loại ${lowestTier.label}`
+                          : formatClassificationRuleSummary(classificationConfig)}
+                      </p>
+                    </>
+                  );
+                })()}
               </div>
 
               {/* Card 4: Tổng giờ & nền nếp tháng */}
@@ -2674,12 +2969,12 @@ export default function AcademicTrackingPage() {
 
                         {/* Xếp loại tháng */}
                         <td className="py-2 px-2 border-r border-slate-300 font-bold">
-                          <span className={`px-2 py-0.5 rounded-full text-xs font-black inline-block ${
-                            s.classification === 'Tốt' ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' :
-                            s.classification === 'Khá' ? 'bg-blue-100 text-blue-800 border border-blue-300' :
-                            s.classification === 'Đạt' ? 'bg-amber-100 text-amber-800 border border-amber-300' :
-                            'bg-rose-100 text-rose-800 border border-rose-300'
-                          }`}>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-xs font-black inline-block ${getAcademicClassificationBadgeClass(
+                              s.classification,
+                              classificationConfig.tiers
+                            )}`}
+                          >
                             {s.classification}
                           </span>
                         </td>
@@ -2748,7 +3043,7 @@ export default function AcademicTrackingPage() {
                 Nguyên tắc xác định thi đua học tập theo tháng:
               </p>
               <p>• <strong>Điểm thi đua tháng</strong> = Tổng điểm các tuần lớp đạt được chia bình quân cho số tuần tính điểm.</p>
-              <p>• <strong>Ngưỡng xếp loại tháng</strong>: Tốt (&ge; {emulationConfig.thresholdExcellent}đ) • Khá (&ge; {emulationConfig.thresholdGood}đ) • Đạt (&ge; {emulationConfig.thresholdPass}đ) • Chưa đạt (&lt; {emulationConfig.thresholdPass}đ).</p>
+              <p>• <strong>Ngưỡng xếp loại tháng</strong>: {formatClassificationRuleSummary(classificationConfig)}.</p>
               <p>• <strong>Thứ hạng</strong>: Sắp xếp theo Điểm bình quân tháng từ cao xuống thấp. Lớp có điểm cao nhất xếp Hạng 1.</p>
             </div>
           </Card>
@@ -3185,37 +3480,31 @@ export default function AcademicTrackingPage() {
                 </div>
               </div>
 
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
-                <span className="font-bold text-slate-800 uppercase text-[11px]">3. Ngưỡng xếp loại tuần</span>
-                <div className="grid grid-cols-3 gap-2">
-                  <div>
-                    <label className="font-bold text-slate-700">Loại Tốt (&gt;=):</label>
-                    <input
-                      type="number"
-                      value={formConfig.thresholdExcellent ?? 110}
-                      onChange={e => setFormConfig({ ...formConfig, thresholdExcellent: Number(e.target.value) })}
-                      className="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 font-bold text-emerald-700"
-                    />
-                  </div>
-                  <div>
-                    <label className="font-bold text-slate-700">Loại Khá (&gt;=):</label>
-                    <input
-                      type="number"
-                      value={formConfig.thresholdGood ?? 95}
-                      onChange={e => setFormConfig({ ...formConfig, thresholdGood: Number(e.target.value) })}
-                      className="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 font-bold text-blue-700"
-                    />
-                  </div>
-                  <div>
-                    <label className="font-bold text-slate-700">Loại Đạt (&gt;=):</label>
-                    <input
-                      type="number"
-                      value={formConfig.thresholdPass ?? 80}
-                      onChange={e => setFormConfig({ ...formConfig, thresholdPass: Number(e.target.value) })}
-                      className="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 font-bold text-amber-700"
-                    />
-                  </div>
+              <div className="p-3 bg-teal-50/70 border border-teal-200 rounded-xl space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-teal-900 uppercase text-[11px]">
+                    3. Ngưỡng xếp loại học tập (Quản lý độc lập)
+                  </span>
+                  {canConfigureClassification && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsConfigModalOpen(false);
+                        setIsClassificationConfigModalOpen(true);
+                      }}
+                      className="px-2.5 py-1 bg-teal-700 hover:bg-teal-800 text-white rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Settings size={12} />
+                      <span>Mở Cấu hình xếp loại</span>
+                    </button>
+                  )}
                 </div>
+                <p className="text-[11px] text-teal-900 font-semibold leading-relaxed">
+                  {formatClassificationRuleSummary(classificationConfig)}
+                </p>
+                <p className="text-[11px] text-slate-600">
+                  Cấu hình xếp loại được lưu tách biệt trên Firestore, không bị ghi đè khi cập nhật thang điểm cộng/trừ.
+                </p>
               </div>
 
             </div>
@@ -3278,12 +3567,12 @@ export default function AcademicTrackingPage() {
                 </p>
               </div>
               <div className="text-right">
-                <span className={`px-3 py-1 rounded-full text-xs font-black inline-block ${
-                  selectedClassForMonthDetail.classification === 'Tốt' ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' :
-                  selectedClassForMonthDetail.classification === 'Khá' ? 'bg-blue-100 text-blue-800 border border-blue-300' :
-                  selectedClassForMonthDetail.classification === 'Đạt' ? 'bg-amber-100 text-amber-800 border border-amber-300' :
-                  'bg-rose-100 text-rose-800 border border-rose-300'
-                }`}>
+                <span
+                  className={`px-3 py-1 rounded-full text-xs font-black inline-block ${getAcademicClassificationBadgeClass(
+                    selectedClassForMonthDetail.classification,
+                    classificationConfig.tiers
+                  )}`}
+                >
                   Xếp loại: {selectedClassForMonthDetail.classification}
                 </span>
               </div>
@@ -3373,14 +3662,21 @@ export default function AcademicTrackingPage() {
                         <td className="py-2.5 px-2 border-r border-slate-200 font-black text-rose-700 bg-rose-50/30">-{rec.deductionPoints || 0}đ</td>
                         <td className="py-2.5 px-2.5 border-r border-slate-200 font-black text-blue-900 bg-amber-50/60 text-sm">{rec.totalScore} đ</td>
                         <td className="py-2.5 px-2 border-r border-slate-200 font-bold">
-                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-                            rec.classification === 'Tốt' ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' :
-                            rec.classification === 'Khá' ? 'bg-blue-100 text-blue-800 border border-blue-200' :
-                            rec.classification === 'Đạt' ? 'bg-amber-100 text-amber-800 border border-amber-200' :
-                            'bg-rose-100 text-rose-800 border border-rose-200'
-                          }`}>
-                            {rec.classification}
-                          </span>
+                          {(() => {
+                            const recCls =
+                              rec.classification?.trim() ||
+                              classifyAcademicScore(getRecordTotalScore(rec), classificationConfig);
+                            return (
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-black inline-block ${getAcademicClassificationBadgeClass(
+                                  recCls,
+                                  classificationConfig.tiers
+                                )}`}
+                              >
+                                {recCls}
+                              </span>
+                            );
+                          })()}
                         </td>
                         <td className="py-2.5 px-2 text-center">
                           <button
@@ -3485,11 +3781,21 @@ export default function AcademicTrackingPage() {
               </div>
 
               <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl space-y-1">
-                <p className="font-black text-emerald-950 uppercase text-[11px]">3. Ngưỡng xếp loại thi đua tháng:</p>
-                <p>• <strong>Loại Tốt</strong>: Điểm bình quân tháng &ge; {emulationConfig.thresholdExcellent} điểm</p>
-                <p>• <strong>Loại Khá</strong>: Điểm bình quân tháng &ge; {emulationConfig.thresholdGood} điểm</p>
-                <p>• <strong>Loại Đạt</strong>: Điểm bình quân tháng &ge; {emulationConfig.thresholdPass} điểm</p>
-                <p>• <strong>Chưa đạt</strong>: Điểm bình quân tháng &lt; {emulationConfig.thresholdPass} điểm</p>
+                <p className="font-black text-emerald-950 uppercase text-[11px]">3. Ngưỡng xếp loại thi đua học tập đang áp dụng:</p>
+                {classificationConfig.tiers.map((tier, idx) => {
+                  const isLowest = idx === classificationConfig.tiers.length - 1;
+                  const rangeLabel =
+                    tier.maxScore === null
+                      ? `≥ ${tier.minScore} điểm`
+                      : isLowest && tier.minScore === 0
+                      ? `< ${tier.maxScore} điểm`
+                      : `≥ ${tier.minScore} và < ${tier.maxScore} điểm`;
+                  return (
+                    <p key={tier.id}>
+                      • <strong>{tier.label}</strong>: Tổng điểm / Điểm bình quân tháng {rangeLabel}
+                    </p>
+                  );
+                })}
                 <p>• <strong>Thứ hạng</strong>: Xếp theo Điểm bình quân tháng từ cao nhất (Hạng 1) xuống thấp nhất.</p>
               </div>
             </div>
@@ -3612,6 +3918,7 @@ export default function AcademicTrackingPage() {
               movementModalTarget.weekNumber
             )}
             config={emulationConfig}
+            classificationConfig={classificationConfig}
             editorInfo={editorInfo}
             canManage={targetCanManage}
             isWeekLocked={targetWeekLocked}
@@ -3620,6 +3927,20 @@ export default function AcademicTrackingPage() {
           />
         );
       })()}
+
+      {/* MODAL CẤU HÌNH XẾP LOẠI HỌC TẬP (CHỈ QUẢN TRỊ HỆ THỐNG & BAN GIÁM HIỆU) */}
+      <AcademicClassificationConfigModal
+        isOpen={isClassificationConfigModalOpen}
+        onClose={() => setIsClassificationConfigModalOpen(false)}
+        schoolYear={selectedYear}
+        selectedWeek={selectedWeek}
+        isCurrentWeekLocked={isWeekLocked}
+        lockedWeeks={emulationConfig.lockedWeeks || []}
+        config={classificationConfig}
+        canManage={canConfigureClassification}
+        onSaveConfig={handleSaveClassificationConfig}
+        onApplyToLockedWeeks={handleApplyClassificationToLockedWeeks}
+      />
     </div>
   );
 }

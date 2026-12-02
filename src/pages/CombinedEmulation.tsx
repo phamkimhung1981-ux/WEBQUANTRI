@@ -25,6 +25,7 @@ import {
   RefreshCw,
   Save,
   Search,
+  Settings,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
@@ -40,9 +41,12 @@ import { youthDisciplineService } from '../services/youthDisciplineService';
 import { academicEmulationService } from '../services/academicEmulationService';
 import { classificationService } from '../services/classificationService';
 import {
+  buildCombinedClassificationDocId,
   combinedEmulationService,
   classifyCombinedScore,
+  formatCombinedClassificationRuleSummary,
   formatScoreDisplay,
+  inferCombinedClassificationColor,
   roundScore2
 } from '../services/combinedEmulationService';
 import {
@@ -50,6 +54,7 @@ import {
   exportMonthlyCombinedToExcel,
   exportMonthlyCombinedToWord,
   exportPeriodCombinedToExcel,
+  exportPeriodCombinedToWord,
   exportWeeklyCombinedToExcel,
   exportWeeklyCombinedToWord
 } from '../utils/combinedEmulationExport';
@@ -73,7 +78,10 @@ import {
   DEFAULT_EMULATION_CONFIG
 } from '../types/academicEmulation';
 import {
+  CombinedClassificationConfig,
+  CombinedClassificationTier,
   CombinedEmulationActor,
+  createDefaultCombinedClassificationTiers,
   MonthlyCombinedRow,
   MonthlyEmulationBonus,
   MonthlyEmulationBonusLog,
@@ -84,6 +92,7 @@ import {
   SEMESTER_2_MONTHS,
   WeeklyCombinedRow
 } from '../types/combinedEmulation';
+import { CombinedClassificationConfigModal } from '../components/combined/CombinedClassificationConfigModal';
 
 type ActiveTab = 'week' | 'month' | 'semester_1' | 'semester_2' | 'full_year' | 'bonus_history';
 
@@ -118,11 +127,7 @@ function getRankBadgeStyle(rank: number): string {
 }
 
 function getClassificationPillStyle(name: string, color?: string): React.CSSProperties {
-  const hex = color || (
-    name === 'Tốt' ? '#10B981' :
-    name === 'Khá' ? '#3B82F6' :
-    name === 'Đạt' ? '#F59E0B' : '#EF4444'
-  );
+  const hex = color || inferCombinedClassificationColor(name);
   return {
     backgroundColor: `${hex}18`,
     color: hex,
@@ -139,6 +144,15 @@ export default function CombinedEmulation() {
   const canLockMonth = isAdmin || isBGH || canLock('combined_emulation');
   const canUnlockMonth = isAdmin; // CHỈ tài khoản Quản trị được mở khóa
   const canExportData = isAdmin || isBGH || canExport('combined_emulation');
+  // Chỉ tài khoản Quản trị hệ thống và Ban Giám hiệu được quyền chỉnh sửa cấu hình xếp loại
+  const canConfigureClassification = Boolean(
+    isAdmin ||
+      isBGH ||
+      user?.id === 'admin' ||
+      user?.role === 'admin' ||
+      user?.role === 'BGH' ||
+      (user?.position || '').toLowerCase().includes('hiệu trưởng')
+  );
 
   const actor: CombinedEmulationActor = useMemo(() => ({
     uid: user?.id || 'unknown',
@@ -180,6 +194,13 @@ export default function CombinedEmulation() {
     schoolYear: ACADEMIC_YEARS[0] || '2026–2027'
   });
   const [classifications, setClassifications] = useState<YouthClassificationConfig[]>([]);
+  const [combinedClassificationConfig, setCombinedClassificationConfig] =
+    useState<CombinedClassificationConfig>(() => ({
+      id: buildCombinedClassificationDocId(ACADEMIC_YEARS[0] || '2026–2027'),
+      schoolYear: ACADEMIC_YEARS[0] || '2026–2027',
+      tiers: createDefaultCombinedClassificationTiers()
+    }));
+  const [showClassificationModal, setShowClassificationModal] = useState<boolean>(false);
 
   const [bonuses, setBonuses] = useState<MonthlyEmulationBonus[]>([]);
   const [locksByMonth, setLocksByMonth] = useState<Record<number, MonthlyEmulationLock>>({});
@@ -245,6 +266,7 @@ export default function CombinedEmulation() {
         loadedClasses,
         loadedStudents,
         loadedClassifs,
+        loadedCombinedClassifConfig,
         loadedCriteria,
         loadedDiscSettings,
         loadedViolations,
@@ -258,6 +280,7 @@ export default function CombinedEmulation() {
         homeroomService.getClasses(forceRefresh),
         homeroomService.getStudents(forceRefresh),
         classificationService.getClassifications(selectedYear, false),
+        combinedEmulationService.getClassificationConfig(selectedYear, forceRefresh),
         youthDisciplineService.getCriteria(forceRefresh),
         youthDisciplineService.getSettings(selectedYear),
         youthDisciplineService.getViolations({ schoolYear: selectedYear, forceRefresh }),
@@ -272,6 +295,9 @@ export default function CombinedEmulation() {
       setClasses(loadedClasses || []);
       setStudents(loadedStudents || []);
       setClassifications(loadedClassifs || []);
+      if (loadedCombinedClassifConfig) {
+        setCombinedClassificationConfig(loadedCombinedClassifConfig);
+      }
       setCriteria(loadedCriteria || []);
       if (loadedDiscSettings) setDisciplineSettings(loadedDiscSettings);
       setViolations(loadedViolations || []);
@@ -325,6 +351,21 @@ export default function CombinedEmulation() {
     [violations, disciplineWeeklyLocks, academicRecords, selectedYear]
   );
 
+  const lockedMonthNumbers = useMemo<number[]>(
+    () =>
+      (Object.values(locksByMonth) as MonthlyEmulationLock[])
+        .filter(l => l && l.isLocked)
+        .map(l => Number(l.monthNumber))
+        .filter(m => Number.isFinite(m) && m >= 1 && m <= 12)
+        .sort((a, b) => a - b),
+    [locksByMonth]
+  );
+
+  const classificationRuleSummary = useMemo(
+    () => formatCombinedClassificationRuleSummary(combinedClassificationConfig),
+    [combinedClassificationConfig]
+  );
+
   const weeklyResult = useMemo(() => {
     return combinedEmulationService.calculateWeeklyCombinedResults({
       classes,
@@ -336,6 +377,7 @@ export default function CombinedEmulation() {
       academicRecords,
       academicConfig,
       classifications,
+      classificationConfig: combinedClassificationConfig,
       weekNumber: selectedWeek,
       schoolYear: selectedYear
     });
@@ -349,6 +391,7 @@ export default function CombinedEmulation() {
     academicRecords,
     academicConfig,
     classifications,
+    combinedClassificationConfig,
     selectedWeek,
     selectedYear
   ]);
@@ -389,6 +432,8 @@ export default function CombinedEmulation() {
       academicConfig,
       bonuses,
       classifications,
+      classificationConfig: combinedClassificationConfig,
+      locksByMonth,
       schoolYear: selectedYear
     });
   }, [
@@ -401,6 +446,8 @@ export default function CombinedEmulation() {
     academicConfig,
     bonuses,
     classifications,
+    combinedClassificationConfig,
+    locksByMonth,
     selectedYear
   ]);
 
@@ -476,21 +523,41 @@ export default function CombinedEmulation() {
     return list;
   }, [currentMonthRows, selectedGrade, searchQuery, sortBy]);
 
+  // Ngưỡng xếp loại thực tế áp dụng cho tháng đang xem (ưu tiên snapshot lịch sử nếu tháng đã chốt)
+  const currentMonthClassificationSummary = useMemo(() => {
+    if (
+      currentMonthLock?.isLocked &&
+      Array.isArray(currentMonthLock.classificationSnapshot) &&
+      currentMonthLock.classificationSnapshot.length > 0
+    ) {
+      return formatCombinedClassificationRuleSummary(currentMonthLock.classificationSnapshot);
+    }
+    return classificationRuleSummary;
+  }, [currentMonthLock, classificationRuleSummary]);
+
   // KPI tổng quan cho tháng đang chọn
   const monthStats = useMemo(() => {
     const totalClasses = currentMonthRows.length;
-    const goodCount = currentMonthRows.filter(r => r.classification === 'Tốt').length;
+    const effectiveTiers =
+      currentMonthLock?.isLocked &&
+      Array.isArray(currentMonthLock.classificationSnapshot) &&
+      currentMonthLock.classificationSnapshot.length > 0
+        ? currentMonthLock.classificationSnapshot
+        : combinedClassificationConfig.tiers;
+    const topTierLabel = effectiveTiers[0]?.label || 'Tốt';
+    const goodCount = currentMonthRows.filter(r => r.classification === topTierLabel).length;
     const rewardedRows = currentMonthRows.filter(r => r.bonusPoints !== 0);
     const totalBonusSum = roundScore2(rewardedRows.reduce((s, r) => s + r.bonusPoints, 0));
     const topClass = currentMonthRows[0] || null;
     return {
       totalClasses,
+      topTierLabel,
       goodCount,
       rewardedCount: rewardedRows.length,
       totalBonusSum,
       topClass
     };
-  }, [currentMonthRows]);
+  }, [currentMonthRows, currentMonthLock, combinedClassificationConfig]);
 
   // Tính kết quả cho HK1 / HK2 / Cả năm
   const activePeriodMode: 'semester_1' | 'semester_2' | 'full_year' =
@@ -515,6 +582,7 @@ export default function CombinedEmulation() {
       includedMonths: activePeriodIncludedMonths,
       monthlyResultsByMonth,
       classifications,
+      classificationConfig: combinedClassificationConfig,
       schoolYear: selectedYear
     });
   }, [
@@ -523,6 +591,7 @@ export default function CombinedEmulation() {
     activePeriodIncludedMonths,
     monthlyResultsByMonth,
     classifications,
+    combinedClassificationConfig,
     selectedYear
   ]);
 
@@ -754,7 +823,8 @@ export default function CombinedEmulation() {
       await combinedEmulationService.lockMonth({
         schoolYear: selectedYear,
         monthNumber: selectedMonth,
-        actor
+        actor,
+        classificationSnapshot: combinedClassificationConfig.tiers
       });
       const [nextLocks, nextLogs] = await Promise.all([
         combinedEmulationService.getLocksForYear(selectedYear, true),
@@ -768,6 +838,84 @@ export default function CombinedEmulation() {
       showToast('error', err?.message || 'Không thể khóa kết quả tháng.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  // --- Handler: Lưu cấu hình xếp loại thống nhất (Tuần / Tháng / HK1 / HK2 / Cả năm) ---
+  const handleSaveClassificationConfig = async (
+    newTiers: CombinedClassificationTier[],
+    applyToLockedMonths: number[]
+  ) => {
+    if (!canConfigureClassification) {
+      throw new Error('Chỉ tài khoản Quản trị hệ thống và Ban Giám hiệu mới được chỉnh sửa cấu hình xếp loại.');
+    }
+
+    const previousTiers = combinedClassificationConfig.tiers;
+    const savedConfig = await combinedEmulationService.saveClassificationConfig(
+      {
+        id: buildCombinedClassificationDocId(selectedYear),
+        schoolYear: selectedYear,
+        tiers: newTiers
+      },
+      actor
+    );
+
+    const hasLockedMonths = lockedMonthNumbers.length > 0;
+    const selectedSet = new Set<number>(applyToLockedMonths);
+
+    if (hasLockedMonths) {
+      // Bảo toàn snapshot lịch sử cho những tháng đã khóa KHÔNG được chọn áp dụng lại
+      const unselectedLocks: Record<number, MonthlyEmulationLock> = {};
+      (Object.entries(locksByMonth) as [string, MonthlyEmulationLock][]).forEach(([k, lockRec]) => {
+        if (lockRec?.isLocked && !selectedSet.has(Number(lockRec.monthNumber))) {
+          unselectedLocks[Number(k)] = lockRec;
+        }
+      });
+
+      if (Object.keys(unselectedLocks).length > 0) {
+        await combinedEmulationService.preserveLockedMonthsSnapshot({
+          schoolYear: selectedYear,
+          existingLocks: unselectedLocks,
+          previousTiers,
+          actor
+        });
+      }
+
+      if (applyToLockedMonths.length > 0) {
+        await combinedEmulationService.applyClassificationToLockedMonths({
+          schoolYear: selectedYear,
+          monthNumbers: applyToLockedMonths,
+          tiers: savedConfig.tiers,
+          actor
+        });
+      }
+
+      const [nextLocks, nextLogs] = await Promise.all([
+        combinedEmulationService.getLocksForYear(selectedYear, true),
+        combinedEmulationService.getBonusLogsForYear(selectedYear, true)
+      ]);
+      setLocksByMonth(nextLocks);
+      setBonusLogs(nextLogs);
+    }
+
+    setCombinedClassificationConfig(savedConfig);
+    setShowClassificationModal(false);
+
+    if (applyToLockedMonths.length > 0) {
+      showToast(
+        'success',
+        `Đã lưu cấu hình xếp loại lên Firestore và áp dụng đồng bộ (kể cả ${applyToLockedMonths.map(m => `Tháng ${m}`).join(', ')} đã chốt; giữ nguyên khóa và điểm số).`
+      );
+    } else if (hasLockedMonths) {
+      showToast(
+        'success',
+        'Đã lưu cấu hình xếp loại lên Firestore! Bảng tuần, các tháng đang mở, HK1, HK2 và Cả năm đã cập nhật; các tháng đã chốt vẫn giữ nguyên kết quả lịch sử.'
+      );
+    } else {
+      showToast(
+        'success',
+        'Đã lưu cấu hình xếp loại lên Firestore và tự động cập nhật đồng bộ cho Tuần, Tháng, Học kỳ I, Học kỳ II và Cả năm.'
+      );
     }
   };
 
@@ -843,9 +991,14 @@ export default function CombinedEmulation() {
     const num = parseFloat((bonusInput || '0').replace(',', '.'));
     const validBonus = isNaN(num) ? 0 : roundScore2(num);
     const total = roundScore2(editingRow.averageBaseScore + validBonus);
-    const classif = classifyCombinedScore(total, selectedYear, classifications);
+    const classif = classifyCombinedScore(
+      total,
+      selectedYear,
+      classifications,
+      combinedClassificationConfig
+    );
     return { bonus: validBonus, total, classif };
-  }, [editingRow, bonusInput, selectedYear, classifications]);
+  }, [editingRow, bonusInput, selectedYear, classifications, combinedClassificationConfig]);
 
   const periodTitleLabel =
     activeTab === 'semester_1'
@@ -934,6 +1087,19 @@ export default function CombinedEmulation() {
               Đồng bộ nguồn
             </button>
 
+            {/* Cấu hình xếp loại (Quản trị hệ thống & Ban Giám hiệu) */}
+            {canConfigureClassification && (
+              <button
+                type="button"
+                onClick={() => setShowClassificationModal(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
+                title="Cấu hình ngưỡng xếp loại áp dụng thống nhất cho Tuần, Tháng, Học kỳ I, Học kỳ II và Cả năm"
+              >
+                <Settings size={14} />
+                Cấu hình xếp loại
+              </button>
+            )}
+
             {/* Xuất báo cáo theo tab đang xem */}
             {canExportData && activeTab === 'week' && (
               <>
@@ -944,7 +1110,8 @@ export default function CombinedEmulation() {
                       filteredWeeklyRows,
                       weeklyResult.weekRange,
                       selectedYear,
-                      'BAN GIÁM HIỆU'
+                      'BAN GIÁM HIỆU',
+                      classificationRuleSummary
                     )
                   }
                   disabled={filteredWeeklyRows.length === 0}
@@ -960,7 +1127,8 @@ export default function CombinedEmulation() {
                       filteredWeeklyRows,
                       weeklyResult.weekRange,
                       selectedYear,
-                      weeklyResult.stats
+                      weeklyResult.stats,
+                      classificationRuleSummary
                     )
                   }
                   disabled={filteredWeeklyRows.length === 0}
@@ -981,7 +1149,8 @@ export default function CombinedEmulation() {
                       filteredMonthRows,
                       selectedMonth,
                       selectedYear,
-                      'BAN GIÁM HIỆU'
+                      'BAN GIÁM HIỆU',
+                      currentMonthClassificationSummary
                     )
                   }
                   disabled={filteredMonthRows.length === 0}
@@ -997,7 +1166,8 @@ export default function CombinedEmulation() {
                       filteredMonthRows,
                       selectedMonth,
                       selectedYear,
-                      currentMonthLock
+                      currentMonthLock,
+                      currentMonthClassificationSummary
                     )
                   }
                   disabled={filteredMonthRows.length === 0}
@@ -1013,22 +1183,43 @@ export default function CombinedEmulation() {
               (activeTab === 'semester_1' ||
                 activeTab === 'semester_2' ||
                 activeTab === 'full_year') && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    exportPeriodCombinedToExcel(
-                      filteredPeriodRows,
-                      periodTitleLabel,
-                      activePeriodIncludedMonths,
-                      selectedYear
-                    )
-                  }
-                  disabled={filteredPeriodRows.length === 0}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer disabled:opacity-50"
-                >
-                  <Download size={14} />
-                  Xuất Excel {activeTab === 'semester_1' ? 'HK1' : activeTab === 'semester_2' ? 'HK2' : 'Cả năm'}
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void exportPeriodCombinedToWord(
+                        filteredPeriodRows,
+                        periodTitleLabel,
+                        activePeriodIncludedMonths,
+                        selectedYear,
+                        'BAN GIÁM HIỆU',
+                        classificationRuleSummary
+                      )
+                    }
+                    disabled={filteredPeriodRows.length === 0}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <FileText size={14} />
+                    Xuất Word {activeTab === 'semester_1' ? 'HK1' : activeTab === 'semester_2' ? 'HK2' : 'Cả năm'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      exportPeriodCombinedToExcel(
+                        filteredPeriodRows,
+                        periodTitleLabel,
+                        activePeriodIncludedMonths,
+                        selectedYear,
+                        classificationRuleSummary
+                      )
+                    }
+                    disabled={filteredPeriodRows.length === 0}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <Download size={14} />
+                    Xuất Excel {activeTab === 'semester_1' ? 'HK1' : activeTab === 'semester_2' ? 'HK2' : 'Cả năm'}
+                  </button>
+                </>
               )}
 
             {canExportData && activeTab === 'bonus_history' && (
@@ -1049,28 +1240,36 @@ export default function CombinedEmulation() {
 
         {/* Công thức & cam kết bảo toàn dữ liệu nguồn */}
         <div className="mt-4 grid grid-cols-1 lg:grid-cols-12 gap-3">
-          <div className="lg:col-span-7 rounded-xl bg-blue-50/80 border border-blue-200/80 px-3.5 py-2.5 flex items-center gap-2.5">
-            <Sparkles size={16} className="text-blue-600 shrink-0" />
-            <div className="text-xs text-blue-950 leading-relaxed">
-              {activeTab === 'week' ? (
-                <>
-                  <span className="font-extrabold">Công thức tuần: </span>
-                  <span className="font-semibold">
-                    Điểm tổng hợp tuần = (Điểm nền nếp tuần + Điểm học tập tuần) / 2
-                  </span>
-                  <span className="text-blue-800/80">
-                    {' '}
-                    (50% Nền nếp + 50% Học tập · không cộng điểm thưởng cuối tháng)
-                  </span>
-                </>
-              ) : (
-                <>
-                  <span className="font-extrabold">Công thức tháng: </span>
-                  <span className="font-semibold">
-                    Tổng điểm tháng = (Điểm nền nếp tháng + Điểm học tập tháng) / 2 + Điểm thưởng cuối tháng
-                  </span>
-                </>
-              )}
+          <div className="lg:col-span-7 rounded-xl bg-blue-50/80 border border-blue-200/80 px-3.5 py-2.5 flex items-start gap-2.5">
+            <Sparkles size={16} className="text-blue-600 shrink-0 mt-0.5" />
+            <div className="text-xs text-blue-950 leading-relaxed space-y-0.5">
+              <div>
+                {activeTab === 'week' ? (
+                  <>
+                    <span className="font-extrabold">Công thức tuần: </span>
+                    <span className="font-semibold">
+                      Điểm tổng hợp tuần = (Điểm nền nếp tuần + Điểm học tập tuần) / 2
+                    </span>
+                    <span className="text-blue-800/80">
+                      {' '}
+                      (50% Nền nếp + 50% Học tập · không cộng điểm thưởng cuối tháng)
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span className="font-extrabold">Công thức tháng: </span>
+                    <span className="font-semibold">
+                      Tổng điểm tháng = (Điểm nền nếp tháng + Điểm học tập tháng) / 2 + Điểm thưởng cuối tháng
+                    </span>
+                  </>
+                )}
+              </div>
+              <div className="text-[11px] text-blue-900/90">
+                <span className="font-extrabold">Ngưỡng xếp loại áp dụng: </span>
+                <span className="font-semibold">
+                  {activeTab === 'month' ? currentMonthClassificationSummary : classificationRuleSummary}
+                </span>
+              </div>
             </div>
           </div>
           <div className="lg:col-span-5 rounded-xl bg-emerald-50/80 border border-emerald-200/80 px-3.5 py-2.5 flex items-center gap-2.5">
@@ -1731,7 +1930,9 @@ export default function CombinedEmulation() {
                   <p className="text-[11px] text-slate-500 mt-0.5">Tháng {selectedMonth} · {selectedYear}</p>
                 </div>
                 <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs">
-                  <p className="text-[11px] font-bold text-slate-500 uppercase">Lớp xếp loại Tốt</p>
+                  <p className="text-[11px] font-bold text-slate-500 uppercase">
+                    Lớp xếp loại {monthStats.topTierLabel}
+                  </p>
                   <p className="text-2xl font-black text-emerald-600 mt-1">
                     {monthStats.goodCount}
                     <span className="text-xs font-bold text-slate-400 ml-1">
@@ -2484,6 +2685,7 @@ export default function CombinedEmulation() {
                       <option value="CLEAR_BONUS">Đặt lại về 0</option>
                       <option value="LOCK_MONTH">Khóa kết quả tháng</option>
                       <option value="UNLOCK_MONTH">Mở khóa (Quản trị)</option>
+                      <option value="RECLASSIFY_LOCKED_MONTH">Áp dụng ngưỡng xếp loại</option>
                     </select>
                   </div>
                 </div>
@@ -2515,7 +2717,8 @@ export default function CombinedEmulation() {
                             UPDATE_BONUS: { label: 'Điều chỉnh thưởng', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
                             CLEAR_BONUS: { label: 'Xóa điểm thưởng', cls: 'bg-slate-100 text-slate-600 border-slate-200' },
                             LOCK_MONTH: { label: 'Khóa kết quả tháng', cls: 'bg-slate-800 text-white border-slate-800' },
-                            UNLOCK_MONTH: { label: 'Mở khóa (Quản trị)', cls: 'bg-rose-50 text-rose-700 border-rose-200' }
+                            UNLOCK_MONTH: { label: 'Mở khóa (Quản trị)', cls: 'bg-rose-50 text-rose-700 border-rose-200' },
+                            RECLASSIFY_LOCKED_MONTH: { label: 'Áp dụng ngưỡng xếp loại', cls: 'bg-indigo-50 text-indigo-700 border-indigo-200' }
                           };
                           const b = badgeMap[log.action] || { label: log.action, cls: 'bg-slate-100 text-slate-700' };
                           return (
@@ -2535,7 +2738,9 @@ export default function CombinedEmulation() {
                                 </span>
                               </td>
                               <td className="py-2.5 px-3 text-center font-bold whitespace-nowrap">
-                                {log.action === 'LOCK_MONTH' || log.action === 'UNLOCK_MONTH' ? (
+                                {log.action === 'LOCK_MONTH' ||
+                                log.action === 'UNLOCK_MONTH' ||
+                                log.action === 'RECLASSIFY_LOCKED_MONTH' ? (
                                   <span className="text-slate-400">—</span>
                                 ) : (
                                   <span>
@@ -3472,6 +3677,19 @@ export default function CombinedEmulation() {
           </div>
         </div>
       )}
+
+      {/* ================================================================== */}
+      {/* MODAL 8: CẤU HÌNH XẾP LOẠI THI ĐUA TỔNG HỢP (TUẦN & THÁNG)         */}
+      {/* ================================================================== */}
+      <CombinedClassificationConfigModal
+        isOpen={showClassificationModal}
+        onClose={() => setShowClassificationModal(false)}
+        schoolYear={selectedYear}
+        config={combinedClassificationConfig}
+        lockedMonths={lockedMonthNumbers}
+        canManage={canConfigureClassification}
+        onSaveConfig={handleSaveClassificationConfig}
+      />
     </div>
   );
 }

@@ -18,6 +18,7 @@ import {
   Sparkles
 } from 'lucide-react';
 import {
+  AcademicClassificationConfig,
   AcademicEmulationConfig,
   AcademicEmulationEditorInfo,
   AcademicMovementBonusInput,
@@ -37,6 +38,7 @@ interface MovementBonusModalProps {
   weekLabel?: string;
   detailedBonuses: AcademicMovementBonusRecord[];
   config: AcademicEmulationConfig;
+  classificationConfig?: AcademicClassificationConfig | null;
   editorInfo: AcademicEmulationEditorInfo;
   canManage: boolean;
   isWeekLocked: boolean;
@@ -83,6 +85,7 @@ export const MovementBonusModal: React.FC<MovementBonusModalProps> = ({
   weekLabel,
   detailedBonuses,
   config,
+  classificationConfig,
   editorInfo,
   canManage,
   isWeekLocked,
@@ -277,6 +280,7 @@ export const MovementBonusModal: React.FC<MovementBonusModalProps> = ({
         existingClassBonuses: detailedBonuses,
         input,
         config,
+        classificationConfig,
         editor: editorInfo,
         preserveLegacyPoints: shouldPreserveLegacy ? legacyUnitemizedPoints : 0
       });
@@ -308,6 +312,7 @@ export const MovementBonusModal: React.FC<MovementBonusModalProps> = ({
         existingClassBonuses: detailedBonuses,
         bonusId,
         config,
+        classificationConfig,
         editor: editorInfo
       });
 

@@ -2,6 +2,7 @@ import {
   collection,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   setDoc,
   writeBatch,
@@ -24,7 +25,10 @@ import {
   ClassAcademicEmulationRecord
 } from '../types/academicEmulation';
 import {
+  CombinedClassificationConfig,
+  CombinedClassificationTier,
   CombinedEmulationActor,
+  createDefaultCombinedClassificationTiers,
   MonthlyCombinedRow,
   MonthlyEmulationBonus,
   MonthlyEmulationBonusLog,
@@ -58,10 +62,12 @@ import {
 const COLLECTIONS = {
   BONUSES: 'monthly_emulation_bonuses',
   LOCKS: 'monthly_emulation_locks',
-  LOGS: 'monthly_emulation_bonus_logs'
+  LOGS: 'monthly_emulation_bonus_logs',
+  CLASSIFICATION_CONFIG: 'combined_classification_config'
 } as const;
 
 const CACHE_TTL_MS = 3 * 60 * 1000;
+const CLASSIFICATION_CONFIG_TTL_MS = 5 * 60 * 1000;
 
 enum OperationType {
   CREATE = 'create',
@@ -106,6 +112,10 @@ export function buildMonthLockDocId(schoolYear: string, monthNumber: number): st
   return `${normYear}_m${Number(monthNumber)}`;
 }
 
+export function buildCombinedClassificationDocId(schoolYear: string): string {
+  return normalizeAcademicYear(schoolYear).replace(/[^a-zA-Z0-9]/g, '_');
+}
+
 function stripUndefined<T extends Record<string, any>>(obj: T): Record<string, any> {
   const clean: Record<string, any> = {};
   for (const [k, v] of Object.entries(obj)) {
@@ -147,56 +157,245 @@ function logsCacheKey(schoolYear: string): string {
   return `combined_emulation_logs_${normalizeAcademicYear(schoolYear)}`;
 }
 
+function classificationConfigCacheKey(schoolYear: string): string {
+  return `combined_classification_config_${normalizeAcademicYear(schoolYear)}`;
+}
+
 /**
- * Phân loại xếp loại theo điểm tổng hợp.
- * Nếu điểm > 100 do có điểm thưởng cuối tháng, vẫn xếp mức cao nhất (Tốt) thay vì trả về null.
+ * Suy luận màu hiển thị mặc định theo tên mức xếp loại:
+ * - Tốt: xanh lá (#10B981)
+ * - Khá: xanh dương (#2563EB)
+ * - Đạt: vàng/cam (#D97706)
+ * - Chưa đạt: đỏ (#DC2626)
+ */
+export function inferCombinedClassificationColor(label: string): string {
+  const norm = String(label || '').trim().toLowerCase();
+  if (norm.includes('xuất sắc') || norm.includes('xuat sac')) return '#7C3AED';
+  if (
+    norm.includes('chưa đạt') ||
+    norm.includes('chua dat') ||
+    norm.includes('kém') ||
+    norm.includes('kem') ||
+    norm.includes('yếu') ||
+    norm.includes('yeu')
+  ) {
+    return '#DC2626';
+  }
+  if (norm.includes('tốt') || norm.includes('tot') || norm.includes('giỏi') || norm.includes('gioi')) {
+    return '#10B981';
+  }
+  if (norm.includes('khá') || norm.includes('kha')) return '#2563EB';
+  if (norm.includes('đạt') || norm.includes('dat') || norm.includes('trung bình') || norm.includes('tb')) {
+    return '#D97706';
+  }
+  return '#475569';
+}
+
+/**
+ * Chuẩn hóa danh sách mức xếp loại thi đua tổng hợp (sắp xếp từ mức điểm cao xuống thấp).
+ */
+export function normalizeCombinedClassificationTiers(
+  rawTiers?: CombinedClassificationTier[] | null
+): CombinedClassificationTier[] {
+  if (!Array.isArray(rawTiers) || rawTiers.length === 0) {
+    return createDefaultCombinedClassificationTiers();
+  }
+
+  const cleaned = rawTiers
+    .filter(t => t && typeof t === 'object' && String(t.label || '').trim().length > 0)
+    .map((t, idx) => {
+      const minNum = Number(t.minScore);
+      const maxNum =
+        t.maxScore === null || t.maxScore === undefined || (t.maxScore as any) === ''
+          ? null
+          : Number(t.maxScore);
+      const label = String(t.label).trim().slice(0, 60);
+      const hex =
+        typeof t.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(t.color.trim())
+          ? t.color.trim()
+          : inferCombinedClassificationColor(label);
+      return {
+        id: String(t.id || `combined_tier_${idx + 1}`),
+        minScore: Number.isFinite(minNum) ? roundScore2(minNum) : 0,
+        maxScore: maxNum !== null && Number.isFinite(maxNum) ? roundScore2(maxNum) : null,
+        label,
+        color: hex
+      };
+    });
+
+  if (cleaned.length === 0) {
+    return createDefaultCombinedClassificationTiers();
+  }
+
+  cleaned.sort((a, b) => {
+    if (b.minScore !== a.minScore) return b.minScore - a.minScore;
+    if (a.maxScore === null && b.maxScore !== null) return -1;
+    if (a.maxScore !== null && b.maxScore === null) return 1;
+    return (b.maxScore ?? Infinity) - (a.maxScore ?? Infinity);
+  });
+
+  return cleaned;
+}
+
+/**
+ * Kiểm tra tính hợp lệ của bảng cấu hình mức xếp loại thi đua tổng hợp trước khi lưu lên Firestore.
+ */
+export function validateCombinedClassificationTiers(
+  tiers: CombinedClassificationTier[]
+): { valid: boolean; errors: string[]; warnings: string[] } {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+
+  if (!Array.isArray(tiers) || tiers.length === 0) {
+    return { valid: false, errors: ['Phải có ít nhất 1 mức xếp loại.'], warnings: [] };
+  }
+
+  const seenLabels = new Set<string>();
+  let unlimitedCount = 0;
+
+  tiers.forEach((tier, idx) => {
+    const rowNo = idx + 1;
+    const label = String(tier.label || '').trim();
+    if (!label) {
+      errors.push(`Dòng ${rowNo}: Tên xếp loại không được để trống.`);
+    } else if (label.length > 60) {
+      errors.push(`Dòng ${rowNo}: Tên xếp loại không vượt quá 60 ký tự.`);
+    } else {
+      const key = label.toLowerCase();
+      if (seenLabels.has(key)) {
+        warnings.push(`Tên xếp loại "${label}" xuất hiện nhiều hơn 1 lần.`);
+      }
+      seenLabels.add(key);
+    }
+
+    if (!Number.isFinite(tier.minScore)) {
+      errors.push(`Dòng ${rowNo}: Mức điểm bắt đầu phải là số hợp lệ.`);
+    }
+
+    if (tier.maxScore === null) {
+      unlimitedCount += 1;
+    } else if (!Number.isFinite(tier.maxScore)) {
+      errors.push(`Dòng ${rowNo}: Mức "Đến dưới" phải là số hợp lệ hoặc chọn "Không giới hạn".`);
+    } else if (Number.isFinite(tier.minScore) && tier.maxScore <= tier.minScore) {
+      errors.push(
+        `Dòng ${rowNo} (${label || 'chưa đặt tên'}): Mức "Đến dưới" (${tier.maxScore}) phải lớn hơn "Điểm từ" (${tier.minScore}).`
+      );
+    }
+  });
+
+  if (unlimitedCount > 1) {
+    errors.push('Chỉ được có tối đa 1 mức xếp loại cao nhất chọn "Không giới hạn".');
+  }
+
+  if (errors.length === 0) {
+    const sorted = normalizeCombinedClassificationTiers(tiers);
+    for (let i = 0; i < sorted.length; i++) {
+      const curr = sorted[i];
+      if (curr.maxScore === null && i !== 0) {
+        errors.push(`Mức "${curr.label}" chọn "Không giới hạn" nhưng không phải mức điểm cao nhất.`);
+      }
+      if (i > 0) {
+        const higher = sorted[i - 1];
+        if (curr.maxScore === null) {
+          errors.push(`Khoảng điểm của "${curr.label}" bị chồng lấn với "${higher.label}".`);
+        } else if (curr.maxScore > higher.minScore) {
+          errors.push(
+            `Khoảng điểm bị chồng lấn giữa "${higher.label}" (từ ${higher.minScore}) và "${curr.label}" (đến dưới ${curr.maxScore}).`
+          );
+        } else if (curr.maxScore < higher.minScore) {
+          warnings.push(
+            `Có khoảng trống điểm từ ${curr.maxScore} đến dưới ${higher.minScore} giữa "${curr.label}" và "${higher.label}".`
+          );
+        }
+      }
+    }
+  }
+
+  return { valid: errors.length === 0, errors, warnings };
+}
+
+/**
+ * Định dạng chuỗi mô tả tóm tắt ngưỡng xếp loại đang áp dụng để hiển thị trên giao diện và file Word/Excel.
+ */
+export function formatCombinedClassificationRuleSummary(
+  configOrTiers?: CombinedClassificationConfig | CombinedClassificationTier[] | null
+): string {
+  const raw = Array.isArray(configOrTiers) ? configOrTiers : configOrTiers?.tiers;
+  const tiers = normalizeCombinedClassificationTiers(raw);
+  return tiers
+    .map((t, idx) => {
+      const isLowest = idx === tiers.length - 1;
+      if (t.maxScore === null) {
+        return `${t.label} (≥ ${formatScoreDisplay(t.minScore)}đ)`;
+      }
+      if (isLowest && t.minScore === 0) {
+        return `${t.label} (< ${formatScoreDisplay(t.maxScore)}đ)`;
+      }
+      return `${t.label} (${formatScoreDisplay(t.minScore)} – <${formatScoreDisplay(t.maxScore)}đ)`;
+    })
+    .join(' • ');
+}
+
+/**
+ * Phân loại xếp loại thống nhất theo điểm bình quân / tổng điểm cuối cùng của module Kết quả thi đua tổng hợp.
+ * Quy ước chuẩn nửa mở [minScore, maxScore):
+ * - Mặc định: >= 80 Tốt, 65 – <80 Khá, 50 – <65 Đạt, < 50 Chưa đạt.
+ * - Áp dụng thống nhất cho Tuần, Tháng, Học kỳ I, Học kỳ II và Cả năm.
  */
 export function classifyCombinedScore(
   score: number,
-  schoolYear: string,
-  classifications?: YouthClassificationConfig[]
+  _schoolYear?: string,
+  _legacyClassifications?: YouthClassificationConfig[],
+  combinedConfig?: CombinedClassificationConfig | CombinedClassificationTier[] | null
 ): { name: string; color: string } {
-  const safeScore = roundScore2(score);
-  const activeConfigs = (classifications || []).filter(c => c.active !== false);
+  const safeScore = roundScore2(Number(score));
+  const rawTiers = Array.isArray(combinedConfig) ? combinedConfig : combinedConfig?.tiers;
+  const tiers = normalizeCombinedClassificationTiers(rawTiers);
 
-  if (activeConfigs.length > 0) {
-    const sortedDesc = [...activeConfigs].sort((a, b) => b.minScore - a.minScore);
-    if (safeScore >= sortedDesc[0].minScore) {
+  // 1. Khớp chính xác theo khoảng nửa mở [minScore, maxScore)
+  for (const tier of tiers) {
+    const meetsMin = safeScore >= tier.minScore;
+    const meetsMax = tier.maxScore === null ? true : safeScore < tier.maxScore;
+    if (meetsMin && meetsMax) {
       return {
-        name: sortedDesc[0].name,
-        color: sortedDesc[0].color || '#10B981'
-      };
-    }
-    const matched = sortedDesc.find(c => safeScore >= c.minScore && safeScore <= c.maxScore);
-    if (matched) {
-      return {
-        name: matched.name,
-        color: matched.color || '#3B82F6'
-      };
-    }
-    const lowest = sortedDesc[sortedDesc.length - 1];
-    if (safeScore < lowest.minScore) {
-      return {
-        name: lowest.name,
-        color: lowest.color || '#EF4444'
+        name: tier.label,
+        color: tier.color || inferCombinedClassificationColor(tier.label)
       };
     }
   }
 
-  const lookupScore = Math.min(100, Math.max(0, safeScore));
-  const match = classificationService.getClassificationByScore(
-    lookupScore,
-    schoolYear,
-    classifications
-  );
-  if (match) {
-    return { name: match.name, color: match.color || '#3B82F6' };
+  // 2. Điểm nhỏ hơn ngưỡng thấp nhất (vd: điểm âm < 0) -> mức thấp nhất
+  const lowest = tiers[tiers.length - 1];
+  if (lowest && safeScore < lowest.minScore) {
+    return {
+      name: lowest.label,
+      color: lowest.color || inferCombinedClassificationColor(lowest.label)
+    };
   }
 
-  if (safeScore >= 90) return { name: 'Tốt', color: '#10B981' };
-  if (safeScore >= 80) return { name: 'Khá', color: '#3B82F6' };
-  if (safeScore >= 65) return { name: 'Đạt', color: '#F59E0B' };
-  return { name: 'Chưa đạt', color: '#EF4444' };
+  // 3. Điểm >= trần hữu hạn cao nhất (nếu quản trị cấu hình trần hữu hạn) -> mức cao nhất
+  const highest = tiers[0];
+  if (highest && highest.maxScore !== null && safeScore >= highest.maxScore) {
+    return {
+      name: highest.label,
+      color: highest.color || inferCombinedClassificationColor(highest.label)
+    };
+  }
+
+  // 4. Fallback nếu quản trị để trống khoảng giữa 2 mức
+  for (const tier of tiers) {
+    if (safeScore >= tier.minScore) {
+      return {
+        name: tier.label,
+        color: tier.color || inferCombinedClassificationColor(tier.label)
+      };
+    }
+  }
+
+  return {
+    name: lowest?.label || 'Chưa đạt',
+    color: lowest?.color || '#DC2626'
+  };
 }
 
 function deduplicateBonuses(bonuses: MonthlyEmulationBonus[]): MonthlyEmulationBonus[] {
@@ -219,6 +418,265 @@ function deduplicateBonuses(bonuses: MonthlyEmulationBonus[]): MonthlyEmulationB
 }
 
 export const combinedEmulationService = {
+  /**
+   * Đọc cấu hình xếp loại thống nhất của module Kết quả thi đua tổng hợp từ Firestore
+   * (`combined_classification_config`). Hoàn toàn độc lập với các cấu hình khác để không bao giờ bị ghi đè.
+   */
+  async getClassificationConfig(
+    schoolYear: string,
+    forceRefresh = false
+  ): Promise<CombinedClassificationConfig> {
+    const normYear = normalizeAcademicYear(schoolYear);
+    const docId = buildCombinedClassificationDocId(normYear);
+    const lKey = classificationConfigCacheKey(normYear);
+    const defaultCfg: CombinedClassificationConfig = {
+      id: docId,
+      schoolYear: normYear,
+      tiers: createDefaultCombinedClassificationTiers()
+    };
+
+    return cachedFirestoreFetch<CombinedClassificationConfig>(
+      `combinedEmulation:classificationConfig:${docId}`,
+      CLASSIFICATION_CONFIG_TTL_MS,
+      async () => {
+        const docRef = doc(db, COLLECTIONS.CLASSIFICATION_CONFIG, docId);
+        let snap;
+        let confirmedFromServer = false;
+        try {
+          snap = await getDocFromServer(docRef);
+          confirmedFromServer = true;
+        } catch {
+          snap = await getDoc(docRef);
+        }
+
+        if (snap.exists()) {
+          const raw = snap.data() as Record<string, any>;
+          const loaded: CombinedClassificationConfig = {
+            id: docId,
+            schoolYear: normYear,
+            tiers: normalizeCombinedClassificationTiers(raw.tiers),
+            updatedAt: raw.updatedAt,
+            updatedBy: raw.updatedBy,
+            updatedByName: raw.updatedByName,
+            updatedByUid: raw.updatedByUid
+          };
+          setLocalCache(lKey, loaded);
+          reportFirestoreSuccess();
+          return loaded;
+        }
+
+        // Khởi tạo bản ghi mặc định chuẩn (80/65/50/0) lên Firestore lần đầu tiên khi xác nhận server chưa có
+        if (confirmedFromServer) {
+          const seedCfg: CombinedClassificationConfig = {
+            ...defaultCfg,
+            updatedAt: new Date().toISOString()
+          };
+          try {
+            await setDoc(docRef, stripUndefined(seedCfg));
+            setLocalCache(lKey, seedCfg);
+            reportFirestoreSuccess();
+            return seedCfg;
+          } catch {
+            // Không chặn luồng đọc nếu tài khoản hoặc mạng tạm thời hạn chế ghi
+          }
+        }
+
+        return defaultCfg;
+      },
+      {
+        force: forceRefresh,
+        forceManual: forceRefresh,
+        fallback: () => {
+          const cached = getLocalCache<CombinedClassificationConfig | null>(lKey, null);
+          if (cached && Array.isArray(cached.tiers) && cached.tiers.length > 0) {
+            return {
+              ...cached,
+              id: docId,
+              schoolYear: normYear,
+              tiers: normalizeCombinedClassificationTiers(cached.tiers)
+            };
+          }
+          return defaultCfg;
+        }
+      }
+    );
+  },
+
+  /**
+   * Lưu cấu hình xếp loại thi đua tổng hợp lên Firestore (`combined_classification_config`).
+   * Xác thực chặt chẽ và xác nhận ghi trực tiếp trên máy chủ Firestore.
+   */
+  async saveClassificationConfig(
+    config: CombinedClassificationConfig,
+    actor?: CombinedEmulationActor
+  ): Promise<CombinedClassificationConfig> {
+    const validation = validateCombinedClassificationTiers(config.tiers);
+    if (!validation.valid) {
+      throw new Error(validation.errors[0] || 'Cấu hình xếp loại không hợp lệ.');
+    }
+
+    const normYear = normalizeAcademicYear(config.schoolYear);
+    const docId = buildCombinedClassificationDocId(normYear);
+    const docRef = doc(db, COLLECTIONS.CLASSIFICATION_CONFIG, docId);
+    const nowIso = new Date().toISOString();
+
+    const normalizedTiers = normalizeCombinedClassificationTiers(config.tiers).map(t => ({
+      id: t.id,
+      minScore: roundScore2(Number(t.minScore)),
+      maxScore: t.maxScore === null ? null : roundScore2(Number(t.maxScore)),
+      label: String(t.label).trim().slice(0, 60),
+      color: t.color || inferCombinedClassificationColor(t.label)
+    }));
+
+    const payload: CombinedClassificationConfig = {
+      id: docId,
+      schoolYear: normYear,
+      tiers: normalizedTiers,
+      updatedAt: nowIso,
+      ...(actor?.username || actor?.uid ? { updatedBy: actor.username || actor.uid } : {}),
+      ...(actor?.fullName ? { updatedByName: actor.fullName } : {}),
+      ...(actor?.uid || auth.currentUser?.uid ? { updatedByUid: actor?.uid || auth.currentUser?.uid } : {})
+    };
+
+    try {
+      await setDoc(docRef, stripUndefined(payload));
+      // Xác nhận ghi thành công trực tiếp từ server Firestore
+      try {
+        await getDocFromServer(docRef);
+      } catch {
+        // Fallback nếu môi trường mạng tạm chậm sau khi setDoc đã resolve
+      }
+      reportFirestoreSuccess();
+      setLocalCache(classificationConfigCacheKey(normYear), payload);
+      invalidateFirestoreCache(`combinedEmulation:classificationConfig:${docId}`);
+      return payload;
+    } catch (err) {
+      reportFirestoreError(err);
+      logFirestoreError(err, OperationType.WRITE, `${COLLECTIONS.CLASSIFICATION_CONFIG}/${docId}`);
+      throw new Error('Không thể lưu cấu hình xếp loại lên Firebase Firestore. Vui lòng thử lại.');
+    }
+  },
+
+  /**
+   * Bảo toàn snapshot xếp loại lịch sử cho các tháng đã khóa chưa từng lưu snapshot trước đó,
+   * đảm bảo thay đổi ngưỡng mới KHÔNG tự ý làm thay đổi xếp loại của các tháng đã chốt.
+   */
+  async preserveLockedMonthsSnapshot(params: {
+    schoolYear: string;
+    existingLocks: Record<number, MonthlyEmulationLock>;
+    previousTiers: CombinedClassificationTier[];
+    actor: CombinedEmulationActor;
+  }): Promise<number[]> {
+    const normYear = normalizeAcademicYear(params.schoolYear);
+    const lockedWithoutSnapshot = Object.values(params.existingLocks || {}).filter(
+      l =>
+        l &&
+        l.isLocked &&
+        (!Array.isArray(l.classificationSnapshot) || l.classificationSnapshot.length === 0)
+    );
+
+    if (lockedWithoutSnapshot.length === 0) return [];
+
+    const cleanSnapshot = normalizeCombinedClassificationTiers(params.previousTiers);
+    const nowIso = new Date().toISOString();
+    const batch = writeBatch(db);
+    const preservedMonths: number[] = [];
+
+    for (const lockRec of lockedWithoutSnapshot) {
+      const m = Number(lockRec.monthNumber);
+      const docId = buildMonthLockDocId(normYear, m);
+      batch.set(
+        doc(db, COLLECTIONS.LOCKS, docId),
+        {
+          classificationSnapshot: cleanSnapshot,
+          classificationSnapshotUpdatedAt: lockRec.lockedAt || nowIso,
+          classificationSnapshotUpdatedBy: lockRec.lockedByName || params.actor.fullName || 'Hệ thống'
+        },
+        { merge: true }
+      );
+      preservedMonths.push(m);
+    }
+
+    try {
+      await batch.commit();
+      reportFirestoreSuccess();
+      invalidateFirestoreCache(`combinedEmulation:locks:${normYear}`);
+      return preservedMonths.sort((a, b) => a - b);
+    } catch (err) {
+      reportFirestoreError(err);
+      logFirestoreError(err, OperationType.UPDATE, COLLECTIONS.LOCKS);
+      throw new Error('Không thể bảo toàn snapshot xếp loại cho các tháng đã khóa.');
+    }
+  },
+
+  /**
+   * Áp dụng cấu hình xếp loại mới cho các tháng ĐÃ KHÓA được quản trị viên/BGH chọn sau khi xác nhận.
+   * TUYỆT ĐỐI không mở khóa tháng (`isLocked` giữ nguyên true) và không thay đổi bất kỳ điểm số hay điểm thưởng nào.
+   */
+  async applyClassificationToLockedMonths(params: {
+    schoolYear: string;
+    monthNumbers: number[];
+    tiers: CombinedClassificationTier[];
+    actor: CombinedEmulationActor;
+  }): Promise<{ updatedMonths: number[] }> {
+    const normYear = normalizeAcademicYear(params.schoolYear);
+    const uniqueMonths = Array.from(
+      new Set((params.monthNumbers || []).map(Number).filter(m => Number.isFinite(m) && m >= 1 && m <= 12))
+    ).sort((a, b) => a - b);
+
+    if (uniqueMonths.length === 0) return { updatedMonths: [] };
+
+    const cleanTiers = normalizeCombinedClassificationTiers(params.tiers);
+    const nowIso = new Date().toISOString();
+    const batch = writeBatch(db);
+    const summaryText = formatCombinedClassificationRuleSummary(cleanTiers);
+    const newLogs: MonthlyEmulationBonusLog[] = [];
+
+    uniqueMonths.forEach((m, idx) => {
+      const docId = buildMonthLockDocId(normYear, m);
+      batch.set(
+        doc(db, COLLECTIONS.LOCKS, docId),
+        stripUndefined({
+          classificationSnapshot: cleanTiers,
+          classificationSnapshotUpdatedAt: nowIso,
+          classificationSnapshotUpdatedBy: params.actor.fullName || params.actor.username || 'Ban Giám hiệu',
+          updatedAt: nowIso
+        }),
+        { merge: true }
+      );
+
+      const logId = `reclass_log_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`;
+      const logRecord: MonthlyEmulationBonusLog = {
+        id: logId,
+        schoolYear: normYear,
+        monthNumber: m,
+        action: 'RECLASSIFY_LOCKED_MONTH',
+        reason: `Áp dụng ngưỡng xếp loại mới cho Tháng ${m} đã chốt (giữ nguyên trạng thái khóa & điểm số)`,
+        note: summaryText,
+        performedByUid: params.actor.uid || 'admin',
+        performedByName: params.actor.fullName || params.actor.username || 'Ban Giám hiệu',
+        performedByRole: params.actor.role || '',
+        timestamp: nowIso
+      };
+      batch.set(doc(db, COLLECTIONS.LOGS, logId), stripUndefined(logRecord));
+      newLogs.push(logRecord);
+    });
+
+    try {
+      await batch.commit();
+      reportFirestoreSuccess();
+      invalidateFirestoreCache(`combinedEmulation:locks:${normYear}`);
+      const cachedLogs = getLocalCache<MonthlyEmulationBonusLog[]>(logsCacheKey(normYear), []);
+      setLocalCache(logsCacheKey(normYear), [...newLogs, ...cachedLogs].slice(0, 500));
+      invalidateFirestoreCache(`combinedEmulation:logs:${normYear}`);
+      return { updatedMonths: uniqueMonths };
+    } catch (err) {
+      reportFirestoreError(err);
+      logFirestoreError(err, OperationType.UPDATE, COLLECTIONS.LOCKS);
+      throw new Error('Không thể áp dụng ngưỡng xếp loại mới cho các tháng đã chốt.');
+    }
+  },
+
   /**
    * Đọc toàn bộ điểm thưởng cuối tháng của năm học (đã chống trùng theo năm học + tháng + lớp).
    */
@@ -582,12 +1040,13 @@ export const combinedEmulationService = {
   },
 
   /**
-   * Khóa kết quả thi đua tổng hợp của 1 tháng.
+   * Khóa kết quả thi đua tổng hợp của 1 tháng (tự động lưu snapshot ngưỡng xếp loại tại thời điểm chốt).
    */
   async lockMonth(params: {
     schoolYear: string;
     monthNumber: number;
     actor: CombinedEmulationActor;
+    classificationSnapshot?: CombinedClassificationTier[];
   }): Promise<MonthlyEmulationLock> {
     const normYear = normalizeAcademicYear(params.schoolYear);
     const monthNumber = Number(params.monthNumber);
@@ -602,6 +1061,13 @@ export const combinedEmulationService = {
       lockedAt: nowIso,
       lockedByUid: params.actor.uid || 'admin',
       lockedByName: params.actor.fullName || params.actor.username || 'Ban Giám hiệu',
+      ...(params.classificationSnapshot && params.classificationSnapshot.length > 0
+        ? {
+            classificationSnapshot: normalizeCombinedClassificationTiers(params.classificationSnapshot),
+            classificationSnapshotUpdatedAt: nowIso,
+            classificationSnapshotUpdatedBy: params.actor.fullName || params.actor.username || 'Ban Giám hiệu'
+          }
+        : {}),
       updatedAt: nowIso
     };
 
@@ -732,6 +1198,8 @@ export const combinedEmulationService = {
     academicConfig: AcademicEmulationConfig;
     bonuses: MonthlyEmulationBonus[];
     classifications: YouthClassificationConfig[];
+    classificationConfig?: CombinedClassificationConfig | CombinedClassificationTier[] | null;
+    monthLock?: MonthlyEmulationLock | null;
     monthNumber: number;
     schoolYear: string;
   }): MonthlyCombinedRow[] {
@@ -745,9 +1213,19 @@ export const combinedEmulationService = {
       academicConfig,
       bonuses,
       classifications,
+      classificationConfig,
+      monthLock,
       monthNumber,
       schoolYear
     } = params;
+
+    // Nếu tháng đã khóa và có snapshot ngưỡng xếp loại lịch sử -> bảo toàn xếp loại đã chốt
+    const effectiveClassificationTiers =
+      monthLock?.isLocked &&
+      Array.isArray(monthLock.classificationSnapshot) &&
+      monthLock.classificationSnapshot.length > 0
+        ? monthLock.classificationSnapshot
+        : classificationConfig;
 
     const normYear = normalizeAcademicYear(schoolYear);
 
@@ -796,7 +1274,12 @@ export const combinedEmulationService = {
       const bonusPoints = roundScore2(bonusRec ? Number(bonusRec.bonusPoints) || 0 : 0);
       const totalMonthScore = roundScore2(averageBaseScore + bonusPoints);
 
-      const classif = classifyCombinedScore(totalMonthScore, schoolYear, classifications);
+      const classif = classifyCombinedScore(
+        totalMonthScore,
+        schoolYear,
+        classifications,
+        effectiveClassificationTiers
+      );
 
       return {
         classId: cls.id,
@@ -855,12 +1338,15 @@ export const combinedEmulationService = {
     academicConfig: AcademicEmulationConfig;
     bonuses: MonthlyEmulationBonus[];
     classifications: YouthClassificationConfig[];
+    classificationConfig?: CombinedClassificationConfig | CombinedClassificationTier[] | null;
+    locksByMonth?: Record<number, MonthlyEmulationLock>;
     schoolYear: string;
   }): Record<number, MonthlyCombinedRow[]> {
     const map: Record<number, MonthlyCombinedRow[]> = {};
     for (const m of SCHOOL_YEAR_MONTHS) {
       map[m] = this.calculateMonthlyCombinedResults({
         ...params,
+        monthLock: params.locksByMonth?.[m] || null,
         monthNumber: m
       });
     }
@@ -877,6 +1363,7 @@ export const combinedEmulationService = {
     includedMonths: number[];
     monthlyResultsByMonth: Record<number, MonthlyCombinedRow[]>;
     classifications: YouthClassificationConfig[];
+    classificationConfig?: CombinedClassificationConfig | CombinedClassificationTier[] | null;
     schoolYear: string;
   }): PeriodCombinedRow[] {
     const {
@@ -884,6 +1371,7 @@ export const combinedEmulationService = {
       periodMode,
       monthlyResultsByMonth,
       classifications,
+      classificationConfig,
       schoolYear
     } = params;
 
@@ -941,7 +1429,12 @@ export const combinedEmulationService = {
       // Không cộng lại lần 2 => tuyệt đối không tính trùng điểm thưởng!
       const totalPeriodScore = roundScore2(sumTotalMonth / divisor);
 
-      const classif = classifyCombinedScore(totalPeriodScore, schoolYear, classifications);
+      const classif = classifyCombinedScore(
+        totalPeriodScore,
+        schoolYear,
+        classifications,
+        classificationConfig
+      );
 
       return {
         classId: cls.id,
@@ -1090,6 +1583,7 @@ export const combinedEmulationService = {
     academicRecords: ClassAcademicEmulationRecord[];
     academicConfig: AcademicEmulationConfig;
     classifications: YouthClassificationConfig[];
+    classificationConfig?: CombinedClassificationConfig | CombinedClassificationTier[] | null;
     weekNumber: number;
     schoolYear: string;
   }): WeeklyCombinedResult {
@@ -1103,6 +1597,7 @@ export const combinedEmulationService = {
       academicRecords,
       academicConfig,
       classifications,
+      classificationConfig,
       weekNumber,
       schoolYear
     } = params;
@@ -1249,7 +1744,7 @@ export const combinedEmulationService = {
 
       const classif =
         averageScore !== null
-          ? classifyCombinedScore(averageScore, schoolYear, classifications)
+          ? classifyCombinedScore(averageScore, schoolYear, classifications, classificationConfig)
           : null;
 
       return {

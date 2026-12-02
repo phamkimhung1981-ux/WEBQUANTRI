@@ -36,11 +36,50 @@ export interface ClassAcademicEmulationRecord {
 
   // Tổng kết
   totalScore?: number; // bonusPoints - deductionPoints
-  classification?: string; // Tốt / Khá / Đạt / Chưa đạt
+  classification?: string; // Tốt / Khá / Đạt / Chưa đạt (theo cấu hình xếp loại Firestore)
+  classificationUpdatedAt?: string;
+  classificationUpdatedBy?: string;
+  classificationUpdatedByName?: string;
   updatedAt: string;
   updatedBy?: string;
   updatedByName?: string;
   updatedByUid?: string;
+}
+
+export type AcademicClassificationColor =
+  | 'emerald'
+  | 'blue'
+  | 'amber'
+  | 'rose'
+  | 'violet'
+  | 'cyan'
+  | 'slate';
+
+export interface AcademicClassificationTier {
+  id: string;
+  minScore: number; // Mức điểm từ (>= minScore)
+  maxScore: number | null; // Đến dưới (< maxScore); null = Không giới hạn
+  label: string; // Tên xếp loại (VD: Tốt, Khá, Đạt, Chưa đạt)
+  color?: AcademicClassificationColor;
+}
+
+export interface AcademicClassificationConfig {
+  id: string; // e.g., '2026_2027'
+  schoolYear: string; // normalized e.g., '2026-2027'
+  tiers: AcademicClassificationTier[];
+  updatedAt?: string;
+  updatedBy?: string;
+  updatedByName?: string;
+  updatedByUid?: string;
+}
+
+export function createDefaultAcademicClassificationTiers(): AcademicClassificationTier[] {
+  return [
+    { id: 'tier_tot', minScore: 70, maxScore: null, label: 'Tốt', color: 'emerald' },
+    { id: 'tier_kha', minScore: 60, maxScore: 70, label: 'Khá', color: 'blue' },
+    { id: 'tier_dat', minScore: 50, maxScore: 60, label: 'Đạt', color: 'amber' },
+    { id: 'tier_chua_dat', minScore: 0, maxScore: 50, label: 'Chưa đạt', color: 'rose' }
+  ];
 }
 
 export interface AcademicMovementBonusRecord {

@@ -36,7 +36,8 @@ import {
   ChevronDown,
   ArrowUpDown,
   BarChart3,
-  RefreshCw
+  RefreshCw,
+  Save
 } from 'lucide-react';
 import BackButton from '../components/ui/BackButton';
 import { Card } from '../components/ui/Card';
@@ -57,12 +58,23 @@ import {
   QuickCheckStatus,
   ViolationSeverity,
   YouthClassificationConfig,
+  DisciplineClassificationConfig,
+  DisciplineClassificationTier,
+  DisciplineSemesterScope,
+  createDefaultDisciplineClassificationTiers,
   StudentWithViolationsSummary
 } from '../types/youthDiscipline';
-import { youthDisciplineService, getEffectiveMinusPoints } from '../services/youthDisciplineService';
+import { youthDisciplineService, getEffectiveMinusPoints, isViolationInSemester } from '../services/youthDisciplineService';
 import { parseViolationDateInfo } from '../services/studentViolationService';
 import { homeroomService } from '../services/homeroomService';
-import { classificationService } from '../services/classificationService';
+import {
+  classificationService,
+  classifyDisciplineScore,
+  formatDisciplineClassificationRuleSummary,
+  inferDisciplineClassificationColor,
+  normalizeDisciplineClassificationTiers,
+  validateDisciplineClassificationTiers
+} from '../services/classificationService';
 import { canEditOrDelete, isProductionWeb } from '../utils/envUtils';
 import {
   YOUTH_DISCIPLINE_CATEGORIES,
@@ -78,6 +90,17 @@ import {
   exportViolationsListToExcel
 } from '../utils/youthDisciplineExport';
 
+const DISCIPLINE_COLOR_SWATCHES = [
+  { hex: '#10B981', name: 'Xanh lá' },
+  { hex: '#2563EB', name: 'Xanh dương' },
+  { hex: '#D97706', name: 'Cam vàng' },
+  { hex: '#DC2626', name: 'Đỏ' },
+  { hex: '#7C3AED', name: 'Tím' },
+  { hex: '#475569', name: 'Xám' }
+];
+
+const DISCIPLINE_PREVIEW_SCORES = [90, 80, 79, 65, 64, 50, 49];
+
 export default function YouthDisciplinePage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { user } = useAuth();
@@ -91,7 +114,9 @@ export default function YouthDisciplinePage() {
     canExport,
     canLock,
     isAdmin,
-    isSystemAdmin
+    isSystemAdmin,
+    isBGH,
+    roleGroup
   } = usePermission();
 
   // Active Tab
@@ -103,6 +128,7 @@ export default function YouthDisciplinePage() {
   const [selectedYear, setSelectedYear] = useState<string>('2026–2027');
   const [selectedWeek, setSelectedWeek] = useState<number>(0); // 0 = Tất cả các tuần
   const [selectedMonth, setSelectedMonth] = useState<number>(0); // 0 = Tất cả các tháng
+  const [selectedSemester, setSelectedSemester] = useState<DisciplineSemesterScope>('all');
   const [selectedGrade, setSelectedGrade] = useState<string>('All');
   const [selectedClassId, setSelectedClassId] = useState<string>('All');
   const [selectedSeverity, setSelectedSeverity] = useState<string>('All');
@@ -132,19 +158,19 @@ export default function YouthDisciplinePage() {
   const [loading, setLoading] = useState<boolean>(true);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [toastType, setToastType] = useState<'success' | 'error' | 'info'>('success');
-  // Classification Configurations State
+  // Classification Configurations State (Isolated per school year in Firestore discipline_classification_config)
   const [classifications, setClassifications] = useState<YouthClassificationConfig[]>([]);
-  const [isClassifModalOpen, setIsClassifModalOpen] = useState<boolean>(false);
-  const [editingClassif, setEditingClassif] = useState<YouthClassificationConfig | null>(null);
-
-  // Classification Form state
-  const [formClassifName, setFormClassifName] = useState<string>('');
-  const [formClassifMinScore, setFormClassifMinScore] = useState<number>(90);
-  const [formClassifMaxScore, setFormClassifMaxScore] = useState<number>(100);
-  const [formClassifColor, setFormClassifColor] = useState<string>('#10B981');
-  const [formClassifSortOrder, setFormClassifSortOrder] = useState<number>(1);
-  const [formClassifActive, setFormClassifActive] = useState<boolean>(true);
-  const [classifError, setClassifError] = useState<string | null>(null);
+  const [disciplineClassificationConfig, setDisciplineClassificationConfig] = useState<DisciplineClassificationConfig>({
+    id: '2026_2027',
+    schoolYear: '2026–2027',
+    tiers: createDefaultDisciplineClassificationTiers()
+  });
+  const [draftClassifTiers, setDraftClassifTiers] = useState<DisciplineClassificationTier[]>(
+    createDefaultDisciplineClassificationTiers()
+  );
+  const [savingClassifConfig, setSavingClassifConfig] = useState<boolean>(false);
+  const [classifConfigDirty, setClassifConfigDirty] = useState<boolean>(false);
+  const [classifSaveFeedback, setClassifSaveFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   // Modals State
   const [isViolationModalOpen, setIsViolationModalOpen] = useState<boolean>(false);
@@ -210,6 +236,8 @@ export default function YouthDisciplinePage() {
         } else if (v.weekNumber && Number(v.weekNumber) !== Number(selectedWeek)) {
           return false;
         }
+      } else if (selectedSemester !== 'all') {
+        if (!isViolationInSemester(v, selectedSemester, selectedYear)) return false;
       }
       const normalizeClassStr = (s?: string) => s ? s.toLowerCase().replace(/^(lớp|lop|class|c_|c-)\s*/i, '').replace(/[^a-z0-9]/g, '') : '';
       const vNormId = normalizeClassStr(v.classId);
@@ -241,7 +269,7 @@ export default function YouthDisciplinePage() {
 
       return isMatch;
     });
-  }, [selectedClassForAudit, violations, selectedYear, selectedWeek, selectedMonth, students]);
+  }, [selectedClassForAudit, violations, selectedYear, selectedWeek, selectedMonth, selectedSemester, students]);
 
   // Individual Student Violation Details Modal State
   const [selectedStudentForViolationDetail, setSelectedStudentForViolationDetail] = useState<StudentWithViolationsSummary | null>(null);
@@ -370,6 +398,17 @@ export default function YouthDisciplinePage() {
     return canAccessModule('youth_duty_schedule');
   }, [activeRoleOverride, canAccessModule]);
 
+  // Strict RBAC for Discipline Classification Configuration: ONLY System Admin & Ban Giám hiệu
+  const canConfigureDisciplineClassification = useMemo(() => {
+    if (activeRoleOverride) {
+      return activeRoleOverride === 'ADMIN' || activeRoleOverride === 'BAN_GIAM_HIEU';
+    }
+    if (isAdmin || isSystemAdmin || isBGH || roleGroup === 'ADMIN' || roleGroup === 'BGH') {
+      return true;
+    }
+    return effectiveRole === 'ADMIN' || effectiveRole === 'BAN_GIAM_HIEU';
+  }, [activeRoleOverride, isAdmin, isSystemAdmin, isBGH, roleGroup, effectiveRole]);
+
   const canManageCriteria = canCreateDiscipline || canEditDiscipline || isAdmin;
   const canConfirmViolations = canApproveDiscipline;
   const canLockWeek = canLockDiscipline;
@@ -383,10 +422,10 @@ export default function YouthDisciplinePage() {
     if (activeTab === 'reports' && !canExportDiscipline && !isAdmin) {
       setActiveTab('dashboard');
     }
-    if (activeTab === 'settings_audit' && !canLockDiscipline && !isAdmin) {
+    if (activeTab === 'settings_audit' && !canLockDiscipline && !canConfigureDisciplineClassification && !isAdmin) {
       setActiveTab('dashboard');
     }
-  }, [activeTab, canExportDiscipline, canLockDiscipline, isAdmin]);
+  }, [activeTab, canExportDiscipline, canLockDiscipline, canConfigureDisciplineClassification, isAdmin]);
 
   const showToast = (msg: string, type: 'success' | 'error' | 'info' = 'success') => {
     setToastMessage(msg);
@@ -411,16 +450,15 @@ export default function YouthDisciplinePage() {
     }
   }, [selectedWeek, selectedYear, allWeeklyLocks]);
 
-  const loadAllData = async () => {
+  const loadAllData = async (forceRefreshConfig: boolean = false) => {
     try {
       setLoading(true);
       await youthDisciplineService.seedIfEmpty();
       await homeroomService.seedIfEmpty();
-      await classificationService.seedIfEmpty(selectedYear);
 
       // Parallel TTL-cached loads (replaces sequential 1,400+ reads & 37 weeklyLock loop!)
       const [
-        classifList,
+        classifCfg,
         clsList,
         assignList,
         stuList,
@@ -430,7 +468,7 @@ export default function YouthDisciplinePage() {
         locksMap,
         logs
       ] = await Promise.all([
-        classificationService.getClassifications(selectedYear, true),
+        classificationService.getDisciplineClassificationConfig(selectedYear, forceRefreshConfig),
         homeroomService.getClasses(),
         homeroomService.getAssignments(),
         homeroomService.getStudents(),
@@ -441,7 +479,29 @@ export default function YouthDisciplinePage() {
         youthDisciplineService.getAuditLogs(30)
       ]);
 
-      setClassifications(classifList);
+      const normalizedTiers = normalizeDisciplineClassificationTiers(classifCfg.tiers);
+      const syncedCfg: DisciplineClassificationConfig = {
+        ...classifCfg,
+        schoolYear: classifCfg.schoolYear || selectedYear,
+        tiers: normalizedTiers
+      };
+      setDisciplineClassificationConfig(syncedCfg);
+      setDraftClassifTiers(normalizedTiers);
+      setClassifConfigDirty(false);
+      setClassifSaveFeedback(null);
+      setClassifications(
+        normalizedTiers.map((t, idx) => ({
+          id: t.id,
+          academicYear: syncedCfg.schoolYear,
+          name: t.label,
+          minScore: t.minScore,
+          maxScore: t.maxScore,
+          color: t.color || inferDisciplineClassificationColor(t.label),
+          sortOrder: idx + 1,
+          active: true,
+          updatedAt: syncedCfg.updatedAt
+        }))
+      );
       setClasses(clsList);
       setAssignments(assignList);
       setStudents(stuList);
@@ -473,134 +533,154 @@ export default function YouthDisciplinePage() {
     }
   };
 
-  // Range validation for classifications
-  const rangeValidation = useMemo(() => {
-    return classificationService.validateClassificationRanges(classifications);
-  }, [classifications]);
+  // Real-time validation for draft classification tiers
+  const draftRangeValidation = useMemo(() => {
+    return validateDisciplineClassificationTiers(draftClassifTiers);
+  }, [draftClassifTiers]);
 
-  // Classification Handlers
-  const handleOpenNewClassifModal = () => {
-    setEditingClassif(null);
-    setFormClassifName('');
-    setFormClassifMinScore(90);
-    setFormClassifMaxScore(100);
-    setFormClassifColor('#10B981');
-    setFormClassifSortOrder(classifications.length + 1);
-    setFormClassifActive(true);
-    setClassifError(null);
-    setIsClassifModalOpen(true);
+  // Active classification rule summary (for UI and exports)
+  const activeClassificationRuleSummary = useMemo(() => {
+    return formatDisciplineClassificationRuleSummary(disciplineClassificationConfig.tiers);
+  }, [disciplineClassificationConfig.tiers]);
+
+  // Inline Classification Editor Handlers (Strict Admin & BGH only)
+  const handleUpdateDraftTier = (tierId: string, patch: Partial<DisciplineClassificationTier>) => {
+    if (!canConfigureDisciplineClassification) return;
+    setDraftClassifTiers(prev =>
+      prev.map(tier => {
+        if (tier.id !== tierId) return tier;
+        const next = { ...tier, ...patch };
+        if (patch.label !== undefined && patch.color === undefined) {
+          const inferred = inferDisciplineClassificationColor(patch.label);
+          if (inferred !== '#475569') {
+            next.color = inferred;
+          }
+        }
+        return next;
+      })
+    );
+    setClassifConfigDirty(true);
+    setClassifSaveFeedback(null);
   };
 
-  const handleOpenEditClassifModal = (item: YouthClassificationConfig) => {
-    setEditingClassif(item);
-    setFormClassifName(item.name);
-    setFormClassifMinScore(item.minScore);
-    setFormClassifMaxScore(item.maxScore);
-    setFormClassifColor(item.color || '#3B82F6');
-    setFormClassifSortOrder(item.sortOrder || 1);
-    setFormClassifActive(item.active !== false);
-    setClassifError(null);
-    setIsClassifModalOpen(true);
+  const handleAddDraftTier = () => {
+    if (!canConfigureDisciplineClassification) {
+      showToast('Chỉ Quản trị hệ thống và Ban Giám hiệu được quyền thay đổi cấu hình xếp loại.', 'error');
+      return;
+    }
+    const sortedAsc = [...draftClassifTiers].sort((a, b) => a.minScore - b.minScore);
+    const lowest = sortedAsc[0];
+    const suggestedMin = lowest ? Math.max(0, lowest.minScore - 10) : 0;
+    const suggestedMax = lowest ? lowest.minScore : 50;
+    const newTier: DisciplineClassificationTier = {
+      id: `disc_tier_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      minScore: suggestedMin,
+      maxScore: suggestedMax > suggestedMin ? suggestedMax : suggestedMin + 10,
+      label: `Mức ${draftClassifTiers.length + 1}`,
+      color: '#475569',
+      sortOrder: draftClassifTiers.length + 1
+    };
+    setDraftClassifTiers(prev => [...prev, newTier]);
+    setClassifConfigDirty(true);
+    setClassifSaveFeedback(null);
   };
 
-  const handleSaveClassif = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!formClassifName.trim()) {
-      setClassifError('Vui lòng nhập tên mức xếp loại.');
+  const handleRemoveDraftTier = (tierId: string) => {
+    if (!canConfigureDisciplineClassification) return;
+    if (draftClassifTiers.length <= 1) {
+      showToast('Phải giữ lại ít nhất 1 mức xếp loại nền nếp.', 'error');
       return;
     }
-    if (formClassifMinScore < 0 || formClassifMaxScore > 100) {
-      setClassifError('Điểm phải nằm trong khoảng từ 0 đến 100.');
-      return;
-    }
-    if (formClassifMinScore > formClassifMaxScore) {
-      setClassifError('Điểm tối thiểu không được lớn hơn điểm tối đa.');
-      return;
-    }
+    setDraftClassifTiers(prev => prev.filter(t => t.id !== tierId));
+    setClassifConfigDirty(true);
+    setClassifSaveFeedback(null);
+  };
 
-    // Check overlap with other active items
-    const otherActive = classifications.filter(c => c.active !== false && (!editingClassif || c.id !== editingClassif.id));
-    for (const other of otherActive) {
-      if (Math.max(formClassifMinScore, other.minScore) <= Math.min(formClassifMaxScore, other.maxScore)) {
-        setClassifError(`Khoảng điểm (${formClassifMinScore}–${formClassifMaxScore}) đang bị chồng lấn với mức "${other.name}" (${other.minScore}–${other.maxScore}).`);
-        return;
-      }
+  const handleRestoreDefaultDraftTiers = () => {
+    if (!canConfigureDisciplineClassification) {
+      showToast('Chỉ Quản trị hệ thống và Ban Giám hiệu được quyền khôi phục cấu hình mặc định.', 'error');
+      return;
+    }
+    setDraftClassifTiers(createDefaultDisciplineClassificationTiers());
+    setClassifConfigDirty(true);
+    setClassifSaveFeedback({
+      type: 'success',
+      message: 'Đã nạp mức mặc định (Tốt ≥ 80, Khá 65–<80, Đạt 50–<65, Chưa đạt < 50). Nhấn "Lưu cấu hình" để lưu lên Firestore.'
+    });
+  };
+
+  const handleSaveDisciplineClassifConfig = async () => {
+    if (!canConfigureDisciplineClassification) {
+      showToast('Chỉ Quản trị hệ thống và Ban Giám hiệu được quyền lưu cấu hình xếp loại nền nếp.', 'error');
+      return;
+    }
+    const validation = validateDisciplineClassificationTiers(draftClassifTiers);
+    if (!validation.valid) {
+      setClassifSaveFeedback({
+        type: 'error',
+        message: validation.error || 'Cấu hình mức điểm chưa hợp lệ, vui lòng kiểm tra lại.'
+      });
+      return;
     }
 
     try {
-      if (editingClassif) {
-        await classificationService.updateClassification(
-          editingClassif.id,
-          {
-            name: formClassifName.trim(),
-            minScore: Number(formClassifMinScore),
-            maxScore: Number(formClassifMaxScore),
-            color: formClassifColor,
-            sortOrder: Number(formClassifSortOrder),
-            active: formClassifActive,
-            academicYear: selectedYear
-          },
-          user?.name || 'Bí thư Đoàn',
-          effectiveRole
-        );
-        showToast(`Đã cập nhật mức xếp loại "${formClassifName.trim()}"!`);
-      } else {
-        await classificationService.createClassification(
-          {
-            academicYear: selectedYear,
-            name: formClassifName.trim(),
-            minScore: Number(formClassifMinScore),
-            maxScore: Number(formClassifMaxScore),
-            color: formClassifColor,
-            sortOrder: Number(formClassifSortOrder),
-            active: formClassifActive
-          },
-          user?.name || 'Bí thư Đoàn',
-          effectiveRole
-        );
-        showToast(`Đã thêm mức xếp loại mới "${formClassifName.trim()}"!`);
-      }
+      setSavingClassifConfig(true);
+      setClassifSaveFeedback(null);
+      const saved = await classificationService.saveDisciplineClassificationConfig(
+        {
+          schoolYear: selectedYear,
+          tiers: draftClassifTiers
+        },
+        {
+          uid: user?.id || 'admin',
+          name: user?.name || (effectiveRole === 'BAN_GIAM_HIEU' ? 'Ban Giám hiệu' : 'Quản trị hệ thống'),
+          role: effectiveRole
+        }
+      );
 
-      setIsClassifModalOpen(false);
-      const updated = await classificationService.getClassifications(selectedYear, true);
-      setClassifications(updated);
-      await loadAllData();
-    } catch (err) {
+      setDisciplineClassificationConfig(saved);
+      setDraftClassifTiers(saved.tiers);
+      setClassifications(
+        saved.tiers.map((t, idx) => ({
+          id: t.id,
+          academicYear: saved.schoolYear,
+          name: t.label,
+          minScore: t.minScore,
+          maxScore: t.maxScore,
+          color: t.color || inferDisciplineClassificationColor(t.label),
+          sortOrder: idx + 1,
+          active: true,
+          updatedAt: saved.updatedAt
+        }))
+      );
+      setClassifConfigDirty(false);
+      setClassifSaveFeedback({
+        type: 'success',
+        message: `Đã lưu cấu hình điểm xếp loại nền nếp năm học ${saved.schoolYear} lên Firestore và tự động cập nhật toàn bộ bảng thống kê!`
+      });
+      showToast(`Đã lưu cấu hình xếp loại nền nếp năm học ${saved.schoolYear}!`);
+
+      // Refresh audit logs without altering locked weeks or violation records
+      const latestLogs = await youthDisciplineService.getAuditLogs(30);
+      setAuditLogs(latestLogs);
+    } catch (err: any) {
       console.error(err);
-      setClassifError('Lỗi khi lưu cấu hình điểm xếp loại.');
+      const errMsg = err?.message || 'Lỗi khi lưu cấu hình điểm xếp loại nền nếp lên Firestore.';
+      setClassifSaveFeedback({ type: 'error', message: errMsg });
+      showToast(errMsg, 'error');
+    } finally {
+      setSavingClassifConfig(false);
     }
   };
 
-  const handleToggleDeactivateClassif = async (item: YouthClassificationConfig) => {
-    try {
-      if (item.active !== false) {
-        await classificationService.deactivateClassification(item.id, user?.name || 'Bí thư Đoàn', effectiveRole);
-        showToast(`Đã chuyển mức "${item.name}" sang trạng thái Ngừng sử dụng.`);
-      } else {
-        await classificationService.restoreClassification(item.id, user?.name || 'Bí thư Đoàn', effectiveRole);
-        showToast(`Đã khôi phục hoạt động mức xếp loại "${item.name}".`);
+  const handleOpenDisciplineConfigSection = () => {
+    setActiveTab('settings_audit');
+    setTimeout(() => {
+      const el = document.getElementById('discipline-classification-config-card');
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
-      const updated = await classificationService.getClassifications(selectedYear, true);
-      setClassifications(updated);
-      await loadAllData();
-    } catch (err) {
-      console.error(err);
-      showToast('Có lỗi xảy ra khi cập nhật trạng thái.');
-    }
-  };
-
-  const handleRestoreDefaultClassifs = async () => {
-    if (!window.confirm(`Bạn có chắc chắn muốn khôi phục cấu hình điểm xếp loại mặc định cho năm học ${selectedYear}?`)) return;
-    try {
-      await classificationService.restoreDefaults(selectedYear, user?.name || 'Bí thư Đoàn', effectiveRole);
-      const updated = await classificationService.getClassifications(selectedYear, true);
-      setClassifications(updated);
-      await loadAllData();
-      showToast('Đã khôi phục cấu hình điểm xếp loại mặc định!');
-    } catch (err) {
-      console.error(err);
-      showToast('Có lỗi xảy ra khi khôi phục mặc định.');
-    }
+    }, 80);
   };
   const modalClassStudents = useMemo(() => {
     if (!formVioClassId) return [];
@@ -663,6 +743,8 @@ export default function YouthDisciplinePage() {
         } else if (v.weekNumber && Number(v.weekNumber) !== Number(selectedWeek)) {
           return false;
         }
+      } else if (selectedSemester !== 'all') {
+        if (!isViolationInSemester(v, selectedSemester, selectedYear)) return false;
       }
       // 4. Grade check
       if (selectedGrade !== 'All') {
@@ -696,6 +778,7 @@ export default function YouthDisciplinePage() {
     selectedYear,
     selectedWeek,
     selectedMonth,
+    selectedSemester,
     selectedGrade,
     selectedClassId,
     selectedSeverity,
@@ -803,7 +886,7 @@ export default function YouthDisciplinePage() {
     });
   }, [classes, selectedGrade, selectedClassId, teachers, assignments, workAssignments, selectedYear]);
 
-  // Class discipline summaries
+  // Class discipline summaries (unified across week, month, HK1, HK2, full year using active classification tiers)
   const classSummaries = useMemo(() => {
     return youthDisciplineService.calculateClassSummaries(
       displayedClasses,
@@ -813,9 +896,11 @@ export default function YouthDisciplinePage() {
       selectedYear,
       students,
       criteria,
-      selectedMonth
+      selectedMonth,
+      classifications,
+      selectedSemester
     );
-  }, [displayedClasses, violations, settings, selectedWeek, selectedYear, students, criteria, selectedMonth]);
+  }, [displayedClasses, violations, settings, selectedWeek, selectedYear, students, criteria, selectedMonth, classifications, selectedSemester]);
 
   // Reactive Student Violations List for selected class
   const classStudentSummaries = useMemo(() => {
@@ -827,9 +912,10 @@ export default function YouthDisciplinePage() {
       selectedYear,
       selectedWeek,
       criteria,
-      selectedMonth
+      selectedMonth,
+      selectedSemester
     );
-  }, [selectedClassForStudentList, violations, students, selectedYear, selectedWeek, criteria, selectedMonth]);
+  }, [selectedClassForStudentList, violations, students, selectedYear, selectedWeek, criteria, selectedMonth, selectedSemester]);
 
   // Handlers for Student List Modals
   const handleOpenClassStudentsModal = (classId: string, className: string) => {
@@ -842,6 +928,32 @@ export default function YouthDisciplinePage() {
     setIsStudentDetailModalOpen(true);
   };
 
+  // Top classification tier metadata for Dashboard KPI
+  const topClassificationTier = useMemo(() => {
+    const active = disciplineClassificationConfig.tiers[0];
+    return {
+      label: active?.label || 'Tốt',
+      minScore: active?.minScore ?? 80
+    };
+  }, [disciplineClassificationConfig.tiers]);
+
+  // Active period label for headers & badges
+  const activePeriodLabel = useMemo(() => {
+    if (selectedMonth > 0 && selectedWeek === 0) {
+      return currentMonthRange?.monthLabel || `Tháng ${selectedMonth}`;
+    }
+    if (selectedWeek > 0) {
+      return `Tuần ${selectedWeek}`;
+    }
+    if (selectedSemester === 'HK1') {
+      return 'Học kỳ I (Tháng 9–12)';
+    }
+    if (selectedSemester === 'HK2') {
+      return 'Học kỳ II (Tháng 1–5)';
+    }
+    return `Cả năm ${selectedYear}`;
+  }, [selectedMonth, selectedWeek, selectedSemester, currentMonthRange, selectedYear]);
+
   // Dashboard Summary Metrics
   const stats = useMemo(() => {
     const todayStr = new Date().toISOString().split('T')[0];
@@ -853,10 +965,21 @@ export default function YouthDisciplinePage() {
         const sY = selectedYear.replace(/[\u2010-\u2015]/g, '-').trim();
         if (vY && sY && vY !== sY) return false;
       }
-      if (selectedWeek > 0 && v.weekNumber !== selectedWeek) return false;
+      if (selectedMonth > 0 && selectedWeek === 0 && currentMonthRange) {
+        if (!v.violationDate) return false;
+        const dInfo = parseViolationDateInfo(v.violationDate);
+        if (!dInfo) return false;
+        if (!(dInfo.isoDate >= currentMonthRange.startDateIso && dInfo.isoDate < currentMonthRange.endDateIso)) return false;
+      } else if (selectedWeek > 0) {
+        if (Number(v.weekNumber || 0) !== Number(selectedWeek)) return false;
+      } else if (selectedSemester !== 'all') {
+        if (!isViolationInSemester(v, selectedSemester, selectedYear)) return false;
+      }
       return true;
     });
-    const goodClassesCount = classSummaries.filter(c => c.finalScore >= settings.thresholdGood).length;
+    const goodClassesCount = classSummaries.filter(
+      c => c.classification.trim().toLowerCase() === topClassificationTier.label.trim().toLowerCase()
+    ).length;
     const violatingClassesCount = classSummaries.filter(c => c.violationCount > 0).length;
 
     // Category distribution
@@ -886,7 +1009,7 @@ export default function YouthDisciplinePage() {
       categoryCounts,
       topViolationsList
     };
-  }, [violations, filteredViolations, classSummaries, classes, students, settings]);
+  }, [violations, filteredViolations, classSummaries, classes, students, selectedYear, selectedWeek, selectedMonth, selectedSemester, currentMonthRange, topClassificationTier]);
 
   // Late violations count in current scope
   const lateViolationsCount = useMemo(() => {
@@ -1636,14 +1759,24 @@ export default function YouthDisciplinePage() {
       showToast('Bạn không có quyền xuất dữ liệu.', 'error');
       return;
     }
-    let title = `Năm học ${selectedYear}`;
+    let title = `Cả năm học ${selectedYear}`;
     if (selectedMonth > 0 && selectedWeek === 0) {
       const mRange = getMonthDateRange(selectedMonth, selectedYear);
       title = `${mRange.monthLabel} - Năm học ${selectedYear}`;
     } else if (selectedWeek > 0) {
       title = `Tuần ${selectedWeek} - Năm học ${selectedYear}`;
+    } else if (selectedSemester === 'HK1') {
+      title = `Học kỳ I (Tháng 9–12) - Năm học ${selectedYear}`;
+    } else if (selectedSemester === 'HK2') {
+      title = `Học kỳ II (Tháng 1–5) - Năm học ${selectedYear}`;
     }
-    exportYouthDisciplineToExcel(classSummaries, filteredViolations, title, selectedYear);
+    exportYouthDisciplineToExcel(
+      classSummaries,
+      filteredViolations,
+      title,
+      selectedYear,
+      activeClassificationRuleSummary
+    );
     showToast('Đã xuất file Excel (.xlsx) thành công!');
   };
 
@@ -1652,14 +1785,25 @@ export default function YouthDisciplinePage() {
       showToast('Bạn không có quyền xuất dữ liệu.', 'error');
       return;
     }
-    let title = `Năm học ${selectedYear}`;
+    let title = `Cả năm học ${selectedYear}`;
     if (selectedMonth > 0 && selectedWeek === 0) {
       const mRange = getMonthDateRange(selectedMonth, selectedYear);
       title = `${mRange.monthLabel} (Từ ngày 01/${String(selectedMonth).padStart(2, '0')}/${mRange.calendarYear} đến ${mRange.endDateDisplay})`;
     } else if (selectedWeek > 0) {
       title = `Tuần ${selectedWeek} (Từ ngày ${currentWeekInfo.startDateStr} đến ${currentWeekInfo.endDateStr})`;
+    } else if (selectedSemester === 'HK1') {
+      title = `Học kỳ I (Tháng 9 – Tháng 12)`;
+    } else if (selectedSemester === 'HK2') {
+      title = `Học kỳ II (Tháng 1 – Tháng 5)`;
     }
-    await exportYouthDisciplineToWord(classSummaries, filteredViolations, title, selectedYear, user?.name || 'BCH Đoàn trường');
+    await exportYouthDisciplineToWord(
+      classSummaries,
+      filteredViolations,
+      title,
+      selectedYear,
+      user?.name || 'BCH Đoàn trường',
+      activeClassificationRuleSummary
+    );
     showToast('Đã xuất file Word (.docx) chuẩn mẫu thành công!');
   };
 
@@ -1933,15 +2077,12 @@ export default function YouthDisciplinePage() {
               </Link>
             )}
 
-            {(canLockDiscipline || isAdmin) && (
+            {canConfigureDisciplineClassification && (
               <button
                 type="button"
-                onClick={() => {
-                  setActiveTab('settings_audit');
-                  handleOpenNewClassifModal();
-                }}
+                onClick={handleOpenDisciplineConfigSection}
                 className="px-3.5 py-2.5 bg-violet-600 hover:bg-violet-500 text-white text-xs sm:text-sm font-bold rounded-xl shadow-md transition-all flex items-center gap-1.5 cursor-pointer border border-violet-400/40"
-                title="Cấu hình khoảng điểm xếp loại nền nếp học sinh"
+                title="Cấu hình điểm xếp loại nền nếp học sinh (Quản trị hệ thống & Ban Giám hiệu)"
               >
                 <Settings size={16} />
                 <span className="hidden sm:inline">Cấu hình điểm</span>
@@ -1989,7 +2130,10 @@ export default function YouthDisciplinePage() {
               onChange={e => {
                 const w = Number(e.target.value);
                 setSelectedWeek(w);
-                if (w > 0) setSelectedMonth(0);
+                if (w > 0) {
+                  setSelectedMonth(0);
+                  setSelectedSemester('all');
+                }
               }}
               className="bg-white text-slate-950 font-black px-3.5 py-1.5 rounded-xl border-2 border-amber-400 outline-none cursor-pointer shadow-xs"
             >
@@ -2012,7 +2156,10 @@ export default function YouthDisciplinePage() {
               onChange={e => {
                 const m = Number(e.target.value);
                 setSelectedMonth(m);
-                if (m > 0) setSelectedWeek(0);
+                if (m > 0) {
+                  setSelectedWeek(0);
+                  setSelectedSemester('all');
+                }
               }}
               className="bg-slate-800 text-white font-bold px-3 py-1.5 rounded-xl border border-slate-700 outline-none cursor-pointer"
             >
@@ -2026,6 +2173,27 @@ export default function YouthDisciplinePage() {
               <option value={3} className="text-slate-900 bg-white">Tháng 3</option>
               <option value={4} className="text-slate-900 bg-white">Tháng 4</option>
               <option value={5} className="text-slate-900 bg-white">Tháng 5</option>
+            </select>
+          </div>
+
+          {/* Học kỳ */}
+          <div className="flex items-center gap-1.5">
+            <span className="text-slate-300 font-bold whitespace-nowrap">Học kỳ:</span>
+            <select
+              value={selectedSemester}
+              onChange={e => {
+                const sem = e.target.value as DisciplineSemesterScope;
+                setSelectedSemester(sem);
+                if (sem !== 'all') {
+                  setSelectedWeek(0);
+                  setSelectedMonth(0);
+                }
+              }}
+              className="bg-slate-800 text-white font-bold px-3 py-1.5 rounded-xl border border-slate-700 outline-none cursor-pointer"
+            >
+              <option value="all" className="text-slate-900 bg-white">Cả năm học</option>
+              <option value="HK1" className="text-slate-900 bg-white">Học kỳ I (T9–T12)</option>
+              <option value="HK2" className="text-slate-900 bg-white">Học kỳ II (T1–T5)</option>
             </select>
           </div>
 
@@ -2080,7 +2248,7 @@ export default function YouthDisciplinePage() {
           {/* Refresh Data */}
           <button
             type="button"
-            onClick={loadAllData}
+            onClick={() => loadAllData(true)}
             className="p-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded-xl border border-slate-700 transition-colors ml-auto cursor-pointer"
             title="Tải lại dữ liệu"
           >
@@ -2098,7 +2266,7 @@ export default function YouthDisciplinePage() {
           { id: 'weekly_summary', label: '📅 Tổng hợp Tuần & Chốt điểm', icon: Award, show: true },
           { id: 'criteria', label: '⚙️ Danh mục tiêu chí', icon: Layers, show: true },
           { id: 'reports', label: '📑 Báo cáo & Xuất file', icon: FileText, show: canExportDiscipline || isAdmin },
-          { id: 'settings_audit', label: '🛡️ Cấu hình & Audit Log', icon: History, show: canLockDiscipline || isAdmin }
+          { id: 'settings_audit', label: '🛡️ Cấu hình & Audit Log', icon: History, show: canLockDiscipline || canConfigureDisciplineClassification || isAdmin }
         ].filter(t => t.show).map(tab => {
           const isActive = activeTab === tab.id;
           return (
@@ -2154,15 +2322,15 @@ export default function YouthDisciplinePage() {
             </Card>
 
             <Card className="p-4 bg-white border border-slate-200 rounded-2xl shadow-xs space-y-1">
-              <span className="text-[11px] font-bold text-slate-500 uppercase">Vi phạm trong tuần</span>
+              <span className="text-[11px] font-bold text-slate-500 uppercase">Vi phạm trong kỳ</span>
               <p className="text-2xl sm:text-3xl font-black text-amber-600">{stats.weekViolationsCount}</p>
-              <span className="text-[11px] font-semibold text-amber-700">Tuần {selectedWeek}</span>
+              <span className="text-[11px] font-semibold text-amber-700">{activePeriodLabel}</span>
             </Card>
 
             <Card className="p-4 bg-white border border-slate-200 rounded-2xl shadow-xs space-y-1">
-              <span className="text-[11px] font-bold text-slate-500 uppercase">Lớp nền nếp tốt</span>
+              <span className="text-[11px] font-bold text-slate-500 uppercase">Lớp nền nếp {topClassificationTier.label}</span>
               <p className="text-2xl sm:text-3xl font-black text-emerald-600">{stats.goodClassesCount}</p>
-              <span className="text-[11px] font-semibold text-emerald-700">&gt;= {settings.thresholdGood} điểm</span>
+              <span className="text-[11px] font-semibold text-emerald-700">≥ {topClassificationTier.minScore} điểm</span>
             </Card>
 
             <Card className="p-4 bg-white border border-slate-200 rounded-2xl shadow-xs space-y-1">
@@ -2182,7 +2350,7 @@ export default function YouthDisciplinePage() {
                   <h3 className="font-black text-slate-900 text-base">Top Lớp Điểm Nền Nếp Cao Nhất</h3>
                 </div>
                 <span className="text-xs font-bold text-blue-700 bg-blue-50 px-2.5 py-1 rounded-lg">
-                  Tuần {selectedWeek}
+                  {activePeriodLabel}
                 </span>
               </div>
 
@@ -2627,6 +2795,10 @@ export default function YouthDisciplinePage() {
                       ? `BẢNG TỔNG HỢP NỀN NẾP THI ĐUA CÁC LỚP – ${currentMonthRange?.monthLabel || `THÁNG ${selectedMonth}`} (NĂM HỌC ${selectedYear})`
                       : selectedWeek > 0
                       ? `BẢNG TỔNG HỢP NỀN NẾP THI ĐUA CÁC LỚP – TUẦN ${selectedWeek} (${currentWeekInfo.startDateStr} ➔ ${currentWeekInfo.endDateStr})`
+                      : selectedSemester === 'HK1'
+                      ? `BẢNG TỔNG HỢP NỀN NẾP THI ĐUA CÁC LỚP – HỌC KỲ I (THÁNG 9–12, NĂM HỌC ${selectedYear})`
+                      : selectedSemester === 'HK2'
+                      ? `BẢNG TỔNG HỢP NỀN NẾP THI ĐUA CÁC LỚP – HỌC KỲ II (THÁNG 1–5, NĂM HỌC ${selectedYear})`
                       : `BẢNG TỔNG HỢP NỀN NẾP THI ĐUA CÁC LỚP – CẢ NĂM HỌC ${selectedYear}`}
                   </span>
                 </h3>
@@ -2635,7 +2807,14 @@ export default function YouthDisciplinePage() {
                     ? `Kỳ đánh giá: Từ ngày ${currentMonthRange?.startDateDisplay} đến ngày ${currentMonthRange?.endDateDisplay} • Điểm nền nếp = Điểm chuẩn (${settings.baseScore}đ) – Tổng điểm trừ trong ${currentMonthRange?.shortLabel || `Tháng ${selectedMonth}`}`
                     : selectedWeek > 0
                     ? `Kỳ đánh giá: Tuần ${selectedWeek} • Điểm nền nếp = Điểm chuẩn (${settings.baseScore}đ) – Tổng điểm trừ trong tuần`
+                    : selectedSemester === 'HK1'
+                    ? `Kỳ đánh giá: Học kỳ I (Tháng 9 – Tháng 12) • Điểm nền nếp = Điểm chuẩn (${settings.baseScore}đ) – Tổng điểm trừ Học kỳ I`
+                    : selectedSemester === 'HK2'
+                    ? `Kỳ đánh giá: Học kỳ II (Tháng 1 – Tháng 5) • Điểm nền nếp = Điểm chuẩn (${settings.baseScore}đ) – Tổng điểm trừ Học kỳ II`
                     : `Kỳ đánh giá: Toàn bộ năm học ${selectedYear} • Điểm nền nếp = Điểm chuẩn (${settings.baseScore}đ) – Tổng điểm trừ cả năm`}
+                </p>
+                <p className="text-[11px] font-semibold text-indigo-700 mt-1">
+                  Ngưỡng xếp loại đang áp dụng: {activeClassificationRuleSummary}
                 </p>
               </div>
 
@@ -2664,7 +2843,7 @@ export default function YouthDisciplinePage() {
               )}
             </div>
 
-            {/* QUICK PERIOD SELECTOR (THÁNG / TUẦN / CẢ NĂM) */}
+            {/* QUICK PERIOD SELECTOR (CẢ NĂM / HỌC KỲ / THÁNG / TUẦN) */}
             <div className="pt-2 border-t border-slate-200/80 flex flex-wrap items-center gap-2 text-xs">
               <span className="font-black text-slate-700 flex items-center gap-1">
                 <span>🗓️</span> Chọn kỳ tổng kết:
@@ -2676,14 +2855,50 @@ export default function YouthDisciplinePage() {
                 onClick={() => {
                   setSelectedWeek(0);
                   setSelectedMonth(0);
+                  setSelectedSemester('all');
                 }}
                 className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer ${
-                  selectedWeek === 0 && selectedMonth === 0
+                  selectedWeek === 0 && selectedMonth === 0 && selectedSemester === 'all'
                     ? 'bg-blue-700 text-white shadow-xs'
                     : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
                 }`}
               >
                 Cả năm
+              </button>
+
+              {/* Học kỳ I & Học kỳ II */}
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedWeek(0);
+                  setSelectedMonth(0);
+                  setSelectedSemester('HK1');
+                }}
+                className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer ${
+                  selectedWeek === 0 && selectedMonth === 0 && selectedSemester === 'HK1'
+                    ? 'bg-emerald-600 text-white shadow-xs font-black'
+                    : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
+                }`}
+                title="Tổng hợp nền nếp Học kỳ I (Tháng 9 – Tháng 12)"
+              >
+                Học kỳ I (T9–T12)
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedWeek(0);
+                  setSelectedMonth(0);
+                  setSelectedSemester('HK2');
+                }}
+                className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer ${
+                  selectedWeek === 0 && selectedMonth === 0 && selectedSemester === 'HK2'
+                    ? 'bg-emerald-600 text-white shadow-xs font-black'
+                    : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
+                }`}
+                title="Tổng hợp nền nếp Học kỳ II (Tháng 1 – Tháng 5)"
+              >
+                Học kỳ II (T1–T5)
               </button>
 
               <div className="h-4 w-px bg-slate-300 hidden sm:block" />
@@ -2710,6 +2925,7 @@ export default function YouthDisciplinePage() {
                       onClick={() => {
                         setSelectedMonth(item.m);
                         setSelectedWeek(0);
+                        setSelectedSemester('all');
                       }}
                       className={`px-2.5 py-1.5 rounded-xl font-bold transition-all cursor-pointer ${
                         isSelected
@@ -2734,7 +2950,10 @@ export default function YouthDisciplinePage() {
                   onChange={e => {
                     const w = Number(e.target.value);
                     setSelectedWeek(w);
-                    if (w > 0) setSelectedMonth(0);
+                    if (w > 0) {
+                      setSelectedMonth(0);
+                      setSelectedSemester('all');
+                    }
                   }}
                   className={`px-2.5 py-1 rounded-xl font-bold border outline-none cursor-pointer text-xs ${
                     selectedWeek > 0
@@ -3309,7 +3528,10 @@ export default function YouthDisciplinePage() {
           </Card>
 
           {/* CẤU HÌNH ĐIỂM XẾP LOẠI NỀ NẾP */}
-          <Card className="col-span-1 lg:col-span-2 p-6 bg-white border border-slate-200 rounded-[24px] shadow-sm space-y-5">
+          <div id="discipline-classification-config-card" className="col-span-1 lg:col-span-2 scroll-mt-6">
+          <Card
+            className="p-6 bg-white border border-slate-200 rounded-[24px] shadow-sm space-y-5"
+          >
             <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4">
               <div>
                 <h3 className="font-black text-slate-900 text-lg flex items-center gap-2">
@@ -3317,7 +3539,7 @@ export default function YouthDisciplinePage() {
                   CẤU HÌNH ĐIỂM XẾP LOẠI NỀ NẾP
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Cấu hình các khoảng điểm tương ứng với từng mức xếp loại nền nếp của lớp theo năm học {selectedYear}.
+                  Cấu hình các khoảng điểm tương ứng với từng mức xếp loại nền nếp của lớp theo năm học {selectedYear} (áp dụng thống nhất cho Tuần, Tháng, Học kỳ I, Học kỳ II, Cả năm và báo cáo Word/Excel).
                 </p>
               </div>
 
@@ -3335,44 +3557,101 @@ export default function YouthDisciplinePage() {
                   </select>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={handleOpenNewClassifModal}
-                  className="px-3.5 py-2 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-black text-xs rounded-xl shadow-md transition-all flex items-center gap-1.5 cursor-pointer border border-amber-300"
-                >
-                  <Plus size={16} />
-                  <span>+ Thêm mức xếp loại</span>
-                </button>
+                {canConfigureDisciplineClassification && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleAddDraftTier}
+                      disabled={savingClassifConfig}
+                      className="px-3.5 py-2 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 disabled:opacity-50 text-slate-950 font-black text-xs rounded-xl shadow-md transition-all flex items-center gap-1.5 cursor-pointer border border-amber-300"
+                    >
+                      <Plus size={16} />
+                      <span>Thêm mức xếp loại</span>
+                    </button>
 
-                <button
-                  type="button"
-                  onClick={handleRestoreDefaultClassifs}
-                  className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 cursor-pointer border border-slate-300"
-                  title="Khôi phục bộ cấu hình điểm xếp loại mặc định"
-                >
-                  <RefreshCw size={14} />
-                  <span>↺ Khôi phục mặc định</span>
-                </button>
+                    <button
+                      type="button"
+                      onClick={handleRestoreDefaultDraftTiers}
+                      disabled={savingClassifConfig}
+                      className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-700 font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 cursor-pointer border border-slate-300"
+                      title="Khôi phục bộ cấu hình điểm xếp loại mặc định (80 / 65 / 50 / 0)"
+                    >
+                      <RefreshCw size={14} />
+                      <span>Khôi phục mặc định</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleSaveDisciplineClassifConfig}
+                      disabled={savingClassifConfig || !draftRangeValidation.valid}
+                      className={`px-4 py-2 text-white font-black text-xs rounded-xl shadow-md transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                        classifConfigDirty
+                          ? 'bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 ring-2 ring-blue-300'
+                          : 'bg-blue-600 hover:bg-blue-700'
+                      }`}
+                    >
+                      <Save size={15} />
+                      <span>{savingClassifConfig ? 'Đang lưu...' : 'Lưu cấu hình'}</span>
+                    </button>
+                  </>
+                )}
               </div>
             </div>
 
-            {/* CẢNH BÁO VALIDATION / BAO PHỦ */}
-            {rangeValidation && (
+            {/* THÔNG BÁO PHÂN QUYỀN (CHỈ ADMIN & BAN GIÁM HIỆU ĐƯỢC CHỈNH SỬA) */}
+            {!canConfigureDisciplineClassification && (
+              <div className="p-3.5 bg-slate-50 border border-slate-200 text-slate-700 rounded-2xl text-xs font-bold flex items-center gap-2">
+                <Lock size={16} className="text-slate-500 flex-shrink-0" />
+                <span>
+                  Chế độ chỉ xem: Chỉ tài khoản <strong>Quản trị hệ thống</strong> và <strong>Ban Giám hiệu</strong> mới được quyền chỉnh sửa, thêm mức hoặc lưu cấu hình xếp loại nền nếp.
+                </span>
+              </div>
+            )}
+
+            {/* PHẢN HỒI LƯU / VALIDATION */}
+            {classifSaveFeedback && (
+              <div
+                className={`p-3.5 rounded-2xl text-xs font-bold flex items-center gap-2 border ${
+                  classifSaveFeedback.type === 'success'
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    : 'bg-rose-50 border-rose-200 text-rose-800'
+                }`}
+              >
+                {classifSaveFeedback.type === 'success' ? (
+                  <CheckCircle2 size={18} className="text-emerald-600 flex-shrink-0" />
+                ) : (
+                  <AlertTriangle size={18} className="text-rose-600 flex-shrink-0" />
+                )}
+                <span>{classifSaveFeedback.message}</span>
+              </div>
+            )}
+
+            {draftRangeValidation && (
               <div>
-                {!rangeValidation.valid ? (
-                  <div className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-2xl text-xs font-bold flex items-center gap-2">
-                    <AlertTriangle size={18} className="text-rose-600 flex-shrink-0" />
-                    <span>{rangeValidation.error}</span>
+                {!draftRangeValidation.valid ? (
+                  <div className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-2xl text-xs font-bold flex items-start gap-2">
+                    <AlertTriangle size={18} className="text-rose-600 flex-shrink-0 mt-0.5" />
+                    <div className="space-y-1">
+                      {draftRangeValidation.errors.map((err, i) => (
+                        <div key={i}>{err}</div>
+                      ))}
+                    </div>
                   </div>
-                ) : rangeValidation.warning ? (
-                  <div className="p-3.5 bg-amber-50 border border-amber-200 text-amber-900 rounded-2xl text-xs font-bold flex items-center gap-2">
-                    <AlertCircle size={18} className="text-amber-600 flex-shrink-0" />
-                    <span>{rangeValidation.warning}</span>
+                ) : draftRangeValidation.warnings.length > 0 ? (
+                  <div className="p-3.5 bg-amber-50 border border-amber-200 text-amber-900 rounded-2xl text-xs font-bold flex items-start gap-2">
+                    <AlertCircle size={18} className="text-amber-600 flex-shrink-0 mt-0.5" />
+                    <div className="space-y-1">
+                      {draftRangeValidation.warnings.map((w, i) => (
+                        <div key={i}>{w}</div>
+                      ))}
+                    </div>
                   </div>
                 ) : (
                   <div className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-2xl text-xs font-bold flex items-center gap-2">
                     <CheckCircle2 size={18} className="text-emerald-600 flex-shrink-0" />
-                    <span>Cấu hình hợp lệ: Đã bao phủ toàn bộ khoảng điểm từ 0 đến 100.</span>
+                    <span>
+                      Cấu hình hợp lệ (quy tắc nửa mở: Điểm từ ≤ Điểm &lt; Đến dưới). {classifConfigDirty ? 'Bạn có thay đổi chưa lưu — nhấn "Lưu cấu hình" để áp dụng.' : `Đang áp dụng: ${activeClassificationRuleSummary}.`}
+                    </span>
                   </div>
                 )}
               </div>
@@ -3384,101 +3663,192 @@ export default function YouthDisciplinePage() {
                 <thead>
                   <tr className="bg-slate-50 text-slate-700 font-extrabold uppercase border-b border-slate-200 divide-x divide-slate-200">
                     <th className="py-3 px-3 w-12 text-center">STT</th>
-                    <th className="py-3 px-4">MỨC XẾP LOẠI</th>
-                    <th className="py-3 px-4 text-center">ĐIỂM TỪ</th>
-                    <th className="py-3 px-4 text-center">ĐIỂM ĐẾN</th>
-                    <th className="py-3 px-4 text-center">MÀU HIỂN THỊ</th>
-                    <th className="py-3 px-4 text-center">THỨ TỰ</th>
-                    <th className="py-3 px-4 text-center">TRẠNG THÁI</th>
-                    <th className="py-3 px-4 text-center w-32">THAO TÁC</th>
+                    <th className="py-3 px-4 text-center w-36">ĐIỂM TỪ (≥)</th>
+                    <th className="py-3 px-4 text-center w-56">ĐẾN DƯỚI (&lt;)</th>
+                    <th className="py-3 px-4 min-w-[200px]">XẾP LOẠI</th>
+                    <th className="py-3 px-4 text-center w-44">MÀU HIỂN THỊ</th>
+                    {canConfigureDisciplineClassification && (
+                      <th className="py-3 px-3 text-center w-20">XÓA</th>
+                    )}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
-                  {classifications.length === 0 ? (
-                    <tr>
-                      <td colSpan={8} className="py-8 text-center text-slate-500 italic">
-                        Chưa có cấu hình điểm xếp loại cho năm học này.
-                        <button
-                          type="button"
-                          onClick={handleRestoreDefaultClassifs}
-                          className="ml-2 underline font-bold text-blue-600 cursor-pointer"
-                        >
-                          + Tạo cấu hình mặc định
-                        </button>
-                      </td>
-                    </tr>
-                  ) : (
-                    classifications.map((item, idx) => (
-                      <tr
-                        key={item.id}
-                        className={`hover:bg-slate-50 transition-colors divide-x divide-slate-200 ${
-                          item.active === false ? 'opacity-50 bg-slate-50/60' : ''
-                        }`}
-                      >
-                        <td className="py-3 px-3 text-center font-bold text-slate-500">{idx + 1}</td>
-                        <td className="py-3 px-4 font-black">
-                          <span
-                            className="px-3 py-1 rounded-full text-xs font-black inline-block border"
-                            style={{
-                              backgroundColor: `${item.color || '#3B82F6'}18`,
-                              color: item.color || '#1D4ED8',
-                              borderColor: `${item.color || '#3B82F6'}44`
-                            }}
-                          >
-                            {item.name}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 text-center font-black text-slate-800">{item.minScore} đ</td>
-                        <td className="py-3 px-4 text-center font-black text-slate-800">{item.maxScore} đ</td>
+                  {draftClassifTiers.map((tier, idx) => {
+                    const isUnlimited = tier.maxScore === null;
+                    const tierColor = tier.color || inferDisciplineClassificationColor(tier.label);
+                    return (
+                      <tr key={tier.id} className="hover:bg-slate-50/70 transition-colors divide-x divide-slate-200">
+                        <td className="py-3 px-3 text-center font-black text-slate-500">{idx + 1}</td>
+
+                        {/* Điểm từ */}
                         <td className="py-3 px-4 text-center">
-                          <div className="inline-flex items-center gap-2 bg-slate-100 px-2.5 py-1 rounded-xl">
-                            <span className="w-4 h-4 rounded-full border border-slate-300 shadow-2xs" style={{ backgroundColor: item.color }} />
-                            <span className="font-mono text-[11px] font-bold text-slate-600">{item.color}</span>
-                          </div>
-                        </td>
-                        <td className="py-3 px-4 text-center font-bold text-slate-700">{item.sortOrder || idx + 1}</td>
-                        <td className="py-3 px-4 text-center font-bold">
-                          {item.active !== false ? (
-                            <span className="px-2.5 py-1 bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-full text-[11px]">
-                              Hoạt động
-                            </span>
+                          {canConfigureDisciplineClassification ? (
+                            <input
+                              type="number"
+                              step="any"
+                              value={Number.isFinite(tier.minScore) ? tier.minScore : ''}
+                              onChange={e =>
+                                handleUpdateDraftTier(tier.id, {
+                                  minScore: e.target.value === '' ? 0 : Number(e.target.value)
+                                })
+                              }
+                              className="w-24 px-2.5 py-1.5 text-center font-black text-slate-900 bg-white border border-slate-300 rounded-xl focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none"
+                            />
                           ) : (
-                            <span className="px-2.5 py-1 bg-slate-200 text-slate-600 border border-slate-300 rounded-full text-[11px]">
-                              Ngừng sử dụng
-                            </span>
+                            <span className="font-black text-slate-800">{tier.minScore}</span>
                           )}
                         </td>
-                        <td className="py-3 px-4 text-center">
-                          <div className="flex items-center justify-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => handleOpenEditClassifModal(item)}
-                              className="p-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg transition-colors cursor-pointer"
-                              title="Chỉnh sửa mức xếp loại này"
-                            >
-                              <Edit2 size={15} />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleToggleDeactivateClassif(item)}
-                              className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                                item.active !== false
-                                  ? 'bg-rose-50 hover:bg-rose-100 text-rose-600'
-                                  : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-600'
-                              }`}
-                              title={item.active !== false ? 'Ngừng sử dụng (Ngừng tính toán)' : 'Khôi phục hoạt động'}
-                            >
-                              {item.active !== false ? <Trash2 size={15} /> : <CheckCircle2 size={15} />}
-                            </button>
+
+                        {/* Đến dưới */}
+                        <td className="py-3 px-4">
+                          <div className="flex flex-col sm:flex-row items-center justify-center gap-2">
+                            {isUnlimited ? (
+                              <span className="px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 font-black text-[11px] whitespace-nowrap">
+                                Không giới hạn
+                              </span>
+                            ) : canConfigureDisciplineClassification ? (
+                              <input
+                                type="number"
+                                step="any"
+                                value={tier.maxScore ?? ''}
+                                onChange={e =>
+                                  handleUpdateDraftTier(tier.id, {
+                                    maxScore: e.target.value === '' ? 0 : Number(e.target.value)
+                                  })
+                                }
+                                className="w-24 px-2.5 py-1.5 text-center font-black text-slate-900 bg-white border border-slate-300 rounded-xl focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none"
+                              />
+                            ) : (
+                              <span className="font-black text-slate-800">{tier.maxScore}</span>
+                            )}
+
+                            {canConfigureDisciplineClassification && (
+                              <label className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-600 cursor-pointer whitespace-nowrap select-none">
+                                <input
+                                  type="checkbox"
+                                  checked={isUnlimited}
+                                  onChange={e =>
+                                    handleUpdateDraftTier(tier.id, {
+                                      maxScore: e.target.checked ? null : tier.minScore + 15
+                                    })
+                                  }
+                                  className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                                />
+                                <span>Không giới hạn</span>
+                              </label>
+                            )}
                           </div>
                         </td>
+
+                        {/* Tên xếp loại */}
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-2.5">
+                            {canConfigureDisciplineClassification ? (
+                              <input
+                                type="text"
+                                value={tier.label}
+                                onChange={e => handleUpdateDraftTier(tier.id, { label: e.target.value })}
+                                placeholder="VD: Tốt, Khá, Đạt, Chưa đạt..."
+                                className="flex-1 min-w-[120px] px-3 py-1.5 font-bold text-slate-900 bg-white border border-slate-300 rounded-xl focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none"
+                              />
+                            ) : null}
+                            <span
+                              className="px-3 py-1 rounded-full text-xs font-black inline-block border whitespace-nowrap"
+                              style={{
+                                backgroundColor: `${tierColor}18`,
+                                color: tierColor,
+                                borderColor: `${tierColor}44`
+                              }}
+                            >
+                              {tier.label || 'Chưa đặt tên'}
+                            </span>
+                          </div>
+                        </td>
+
+                        {/* Màu hiển thị */}
+                        <td className="py-3 px-4 text-center">
+                          <div className="inline-flex items-center justify-center gap-1.5">
+                            {DISCIPLINE_COLOR_SWATCHES.map(swatch => {
+                              const activeSwatch = tierColor.toLowerCase() === swatch.hex.toLowerCase();
+                              return (
+                                <button
+                                  key={swatch.hex}
+                                  type="button"
+                                  disabled={!canConfigureDisciplineClassification}
+                                  onClick={() => handleUpdateDraftTier(tier.id, { color: swatch.hex })}
+                                  className={`w-5 h-5 rounded-full border-2 transition-transform ${
+                                    activeSwatch
+                                      ? 'scale-115 border-slate-900 ring-2 ring-amber-300'
+                                      : 'border-white shadow-xs opacity-75 hover:opacity-100'
+                                  } ${canConfigureDisciplineClassification ? 'cursor-pointer' : 'cursor-default'}`}
+                                  style={{ backgroundColor: swatch.hex }}
+                                  title={swatch.name}
+                                />
+                              );
+                            })}
+                          </div>
+                        </td>
+
+                        {/* Xóa */}
+                        {canConfigureDisciplineClassification && (
+                          <td className="py-3 px-3 text-center">
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveDraftTier(tier.id)}
+                              disabled={draftClassifTiers.length <= 1}
+                              className="p-1.5 bg-rose-50 hover:bg-rose-100 disabled:opacity-40 disabled:cursor-not-allowed text-rose-600 rounded-lg transition-colors cursor-pointer"
+                              title="Xóa mức xếp loại này"
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </td>
+                        )}
                       </tr>
-                    ))
-                  )}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
+
+            {/* KIỂM THỬ NHANH XẾP LOẠI TỰ ĐỘNG */}
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-black text-slate-800">
+                  Kiểm thử nhanh xếp loại tự động theo bảng ngưỡng trên:
+                </span>
+                <span className="text-[11px] font-semibold text-slate-500">
+                  {disciplineClassificationConfig.updatedAt
+                    ? `Lưu gần nhất: ${new Date(disciplineClassificationConfig.updatedAt).toLocaleString('vi-VN')} (${disciplineClassificationConfig.updatedByName || 'Hệ thống'})`
+                    : 'Đang sử dụng cấu hình mặc định (80 / 65 / 50 / 0)'}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {DISCIPLINE_PREVIEW_SCORES.map(sampleScore => {
+                  const res = classifyDisciplineScore(sampleScore, draftClassifTiers);
+                  return (
+                    <div
+                      key={sampleScore}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-white rounded-xl border border-slate-200 text-xs shadow-2xs"
+                    >
+                      <span className="font-black text-slate-800">{sampleScore}đ</span>
+                      <span className="text-slate-400">→</span>
+                      <span
+                        className="px-2 py-0.5 rounded-full font-black text-[11px] border"
+                        style={{
+                          backgroundColor: `${res.color}18`,
+                          color: res.color,
+                          borderColor: `${res.color}44`
+                        }}
+                      >
+                        {res.label}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           </Card>
+          </div>
 
           {/* Cấu hình chung */}
           <Card className="p-5 sm:p-6 bg-white border border-slate-200 rounded-[24px] shadow-sm space-y-4">
@@ -3493,21 +3863,24 @@ export default function YouthDisciplinePage() {
                 <input
                   type="number"
                   value={settings.baseScore}
+                  disabled={!canConfigureDisciplineClassification}
                   onChange={e => setSettings({ ...settings, baseScore: Number(e.target.value) })}
-                  className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl font-bold"
+                  className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl font-bold disabled:opacity-60"
                 />
               </div>
 
-              <button
-                type="button"
-                onClick={async () => {
-                  await youthDisciplineService.saveSettings(settings, effectiveRole);
-                  showToast('Đã lưu cấu hình điểm nền nếp!');
-                }}
-                className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-black rounded-xl shadow-md cursor-pointer mt-2"
-              >
-                Lưu cấu hình chung
-              </button>
+              {canConfigureDisciplineClassification && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await youthDisciplineService.saveSettings(settings, effectiveRole);
+                    showToast('Đã lưu cấu hình điểm nền nếp!');
+                  }}
+                  className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-black rounded-xl shadow-md cursor-pointer mt-2"
+                >
+                  Lưu cấu hình chung
+                </button>
+              )}
             </div>
           </Card>
 
@@ -4378,158 +4751,6 @@ export default function YouthDisciplinePage() {
           </div>
         </div>
       )}
-      {/* MODAL CẤU HÌNH MỨC XẾP LOẠI */}
-      {isClassifModalOpen && (canLockDiscipline || isAdmin) && (
-        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-[1100] flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in duration-150">
-            {/* Header */}
-            <div className="shrink-0 px-6 py-4 bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 flex items-center justify-between">
-              <h3 className="font-black text-base flex items-center gap-2">
-                <Settings size={18} />
-                <span>{editingClassif ? 'SỬA MỨC XẾP LOẠI NỀ NẾP' : 'THÊM MỨC XẾP LOẠI NỀ NẾP MỚI'}</span>
-              </h3>
-              <button
-                type="button"
-                onClick={() => setIsClassifModalOpen(false)}
-                className="p-1 text-slate-900 hover:text-white rounded-lg transition-colors cursor-pointer"
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            {/* Form */}
-            <form onSubmit={handleSaveClassif} className="flex flex-col flex-1 min-h-0 overflow-hidden text-xs">
-              <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-6 space-y-4">
-              {classifError && (
-                <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl font-bold flex items-center gap-2">
-                  <AlertCircle size={16} className="text-rose-600 flex-shrink-0" />
-                  <span>{classifError}</span>
-                </div>
-              )}
-
-              <div>
-                <label className="font-extrabold text-slate-800 block mb-1">
-                  Tên xếp loại <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={formClassifName}
-                  onChange={e => setFormClassifName(e.target.value)}
-                  placeholder="Ví dụ: Tốt, Khá, Đạt, Chưa đạt..."
-                  className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl font-bold text-slate-900 focus:bg-white focus:border-amber-500 outline-none"
-                  required
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-extrabold text-slate-800 block mb-1">
-                    Điểm từ <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={100}
-                    value={formClassifMinScore}
-                    onChange={e => setFormClassifMinScore(Number(e.target.value))}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl font-bold text-slate-900 outline-none focus:border-amber-500"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="font-extrabold text-slate-800 block mb-1">
-                    Điểm đến <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={100}
-                    value={formClassifMaxScore}
-                    onChange={e => setFormClassifMaxScore(Number(e.target.value))}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl font-bold text-slate-900 outline-none focus:border-amber-500"
-                    required
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="font-extrabold text-slate-800 block mb-1">Màu hiển thị</label>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="color"
-                    value={formClassifColor}
-                    onChange={e => setFormClassifColor(e.target.value)}
-                    className="w-10 h-10 rounded-xl border border-slate-300 cursor-pointer p-1 bg-white"
-                  />
-                  <input
-                    type="text"
-                    value={formClassifColor}
-                    onChange={e => setFormClassifColor(e.target.value)}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl font-mono font-bold text-slate-900 uppercase"
-                  />
-                </div>
-                <div className="flex items-center gap-2 mt-2">
-                  {['#10B981', '#3B82F6', '#F59E0B', '#EF4444', '#8B5CF6', '#EC4899', '#06B6D4'].map(color => (
-                    <button
-                      key={color}
-                      type="button"
-                      onClick={() => setFormClassifColor(color)}
-                      className={`w-6 h-6 rounded-full border-2 transition-transform ${
-                        formClassifColor.toLowerCase() === color.toLowerCase() ? 'scale-110 border-slate-900 ring-2 ring-amber-400' : 'border-transparent'
-                      }`}
-                      style={{ backgroundColor: color }}
-                    />
-                  ))}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-extrabold text-slate-800 block mb-1">Thứ tự ưu tiên</label>
-                  <input
-                    type="number"
-                    min={1}
-                    value={formClassifSortOrder}
-                    onChange={e => setFormClassifSortOrder(Number(e.target.value))}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl font-bold text-slate-900 outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="font-extrabold text-slate-800 block mb-1">Trạng thái</label>
-                  <select
-                    value={formClassifActive ? 'active' : 'inactive'}
-                    onChange={e => setFormClassifActive(e.target.value === 'active')}
-                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-xl font-bold text-slate-900 outline-none"
-                  >
-                    <option value="active">Hoạt động</option>
-                    <option value="inactive">Ngừng sử dụng</option>
-                  </select>
-                </div>
-              </div>
-
-              </div>
-
-              {/* Actions */}
-              <div className="shrink-0 flex items-center justify-end gap-2 px-6 py-4 bg-slate-50 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setIsClassifModalOpen(false)}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl transition-colors cursor-pointer"
-                >
-                  Hủy
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-black rounded-xl shadow-md transition-all cursor-pointer"
-                >
-                  Lưu
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
       {/* MODAL QUẢN LÝ CHỐT TUẦN */}
       {isWeekLockModalOpen && (canLockDiscipline || isAdmin) && (
         <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-[1100] flex items-center justify-center p-4">
@@ -4754,7 +4975,7 @@ export default function YouthDisciplinePage() {
                   <span>BẢNG ĐỐI SOÁT CHI TIẾT VI PHẠM & ĐIỂM TRỪ – LỚP {selectedClassForAudit.className}</span>
                 </h3>
                 <p className="text-xs text-rose-100 font-bold mt-0.5">
-                  Năm học {selectedYear} • {selectedMonth > 0 && selectedWeek === 0 ? `${currentMonthRange?.monthLabel || `Tháng ${selectedMonth}`} (Từ ngày ${currentMonthRange?.startDateDisplay} đến ${currentMonthRange?.endDateDisplay})` : selectedWeek > 0 ? `Tuần ${selectedWeek}` : 'Tất cả các tuần / tháng'} • Tổng hợp từ danh sách vi phạm nguồn
+                  Năm học {selectedYear} • {selectedMonth > 0 && selectedWeek === 0 ? `${currentMonthRange?.monthLabel || `Tháng ${selectedMonth}`} (Từ ngày ${currentMonthRange?.startDateDisplay} đến ${currentMonthRange?.endDateDisplay})` : selectedWeek > 0 ? `Tuần ${selectedWeek}` : selectedSemester === 'HK1' ? 'Học kỳ I (Tháng 9–12)' : selectedSemester === 'HK2' ? 'Học kỳ II (Tháng 1–5)' : 'Tất cả các tuần / tháng'} • Tổng hợp từ danh sách vi phạm nguồn
                 </p>
               </div>
               <button

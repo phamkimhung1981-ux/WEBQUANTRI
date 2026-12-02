@@ -157,12 +157,42 @@ export interface YouthAuditLog {
   newData?: any;
 }
 
+export type DisciplineSemesterScope = 'all' | 'HK1' | 'HK2';
+
+export interface DisciplineClassificationTier {
+  id: string;
+  minScore: number; // Điểm từ (bao gồm >=)
+  maxScore: number | null; // Đến dưới (<), null = Không giới hạn
+  label: string; // "Tốt", "Khá", "Đạt", "Chưa đạt"
+  color?: string; // Hex color code e.g. "#10B981"
+  sortOrder?: number;
+}
+
+export interface DisciplineClassificationConfig {
+  id: string;
+  schoolYear: string; // e.g. "2026–2027"
+  tiers: DisciplineClassificationTier[];
+  updatedAt?: string;
+  updatedBy?: string;
+  updatedByName?: string;
+  updatedByUid?: string;
+}
+
+export function createDefaultDisciplineClassificationTiers(): DisciplineClassificationTier[] {
+  return [
+    { id: 'disc_tier_tot', minScore: 80, maxScore: null, label: 'Tốt', color: '#10B981', sortOrder: 1 },
+    { id: 'disc_tier_kha', minScore: 65, maxScore: 80, label: 'Khá', color: '#2563EB', sortOrder: 2 },
+    { id: 'disc_tier_dat', minScore: 50, maxScore: 65, label: 'Đạt', color: '#D97706', sortOrder: 3 },
+    { id: 'disc_tier_chua_dat', minScore: 0, maxScore: 50, label: 'Chưa đạt', color: '#DC2626', sortOrder: 4 }
+  ];
+}
+
 export interface YouthClassificationConfig {
   id: string;
   academicYear: string; // e.g. "2026–2027"
   name: string; // "Tốt", "Khá", "Đạt", "Chưa đạt"
-  minScore: number; // e.g. 90
-  maxScore: number; // e.g. 100
+  minScore: number; // e.g. 80
+  maxScore: number | null; // e.g. null = Không giới hạn, 80 = đến dưới 80
   color: string; // Hex color code or css color e.g. "#10B981"
   sortOrder: number; // 1, 2, 3, 4
   active: boolean; // true = in use, false = deactivated

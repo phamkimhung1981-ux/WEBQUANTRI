@@ -36,8 +36,47 @@ export interface MonthlyEmulationBonus {
 }
 
 /**
+ * Một mức xếp loại trong bảng cấu hình xếp loại thi đua tổng hợp.
+ * Quy ước nửa mở [minScore, maxScore):
+ * - maxScore === null nghĩa là "Không giới hạn" (score >= minScore).
+ * - maxScore là số nghĩa là minScore <= score < maxScore.
+ */
+export interface CombinedClassificationTier {
+  id: string;
+  minScore: number;
+  maxScore: number | null;
+  label: string;
+  color: string; // Hex color: '#10B981' (xanh lá), '#2563EB' (xanh dương), '#D97706' (vàng/cam), '#DC2626' (đỏ), ...
+}
+
+/**
+ * Cấu hình xếp loại thống nhất cho module Kết quả thi đua tổng hợp
+ * (áp dụng cho Tuần, Tháng, Học kỳ I, Học kỳ II và Cả năm).
+ * Lưu tách biệt trên Firestore collection `combined_classification_config`.
+ */
+export interface CombinedClassificationConfig {
+  id: string;
+  schoolYear: string;
+  tiers: CombinedClassificationTier[];
+  updatedAt?: string;
+  updatedBy?: string;
+  updatedByName?: string;
+  updatedByUid?: string;
+}
+
+export function createDefaultCombinedClassificationTiers(): CombinedClassificationTier[] {
+  return [
+    { id: 'combined_tier_tot', minScore: 80, maxScore: null, label: 'Tốt', color: '#10B981' },
+    { id: 'combined_tier_kha', minScore: 65, maxScore: 80, label: 'Khá', color: '#2563EB' },
+    { id: 'combined_tier_dat', minScore: 50, maxScore: 65, label: 'Đạt', color: '#D97706' },
+    { id: 'combined_tier_chuadat', minScore: 0, maxScore: 50, label: 'Chưa đạt', color: '#DC2626' }
+  ];
+}
+
+/**
  * Bản ghi trạng thái khóa kết quả thi đua tổng hợp theo tháng.
  * Khi đã khóa, chỉ tài khoản Quản trị viên (ADMIN) mới được mở khóa và điều chỉnh.
+ * Lưu kèm `classificationSnapshot` để bảo toàn xếp loại lịch sử khi thay đổi cấu hình mới.
  */
 export interface MonthlyEmulationLock {
   id: string;
@@ -51,6 +90,9 @@ export interface MonthlyEmulationLock {
   unlockedByUid?: string;
   unlockedByName?: string;
   unlockReason?: string;
+  classificationSnapshot?: CombinedClassificationTier[];
+  classificationSnapshotUpdatedAt?: string;
+  classificationSnapshotUpdatedBy?: string;
   updatedAt: string;
 }
 
@@ -59,7 +101,8 @@ export type BonusLogAction =
   | 'UPDATE_BONUS'
   | 'CLEAR_BONUS'
   | 'LOCK_MONTH'
-  | 'UNLOCK_MONTH';
+  | 'UNLOCK_MONTH'
+  | 'RECLASSIFY_LOCKED_MONTH';
 
 /**
  * Nhật ký lịch sử cập nhật điểm thưởng và khóa/mở khóa tháng.

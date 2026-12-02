@@ -42,6 +42,8 @@ import {
   ClassDisciplineSummary,
   ViolationStatus,
   YouthClassificationConfig,
+  DisciplineClassificationTier,
+  DisciplineSemesterScope,
   StudentWithViolationsSummary
 } from '../types/youthDiscipline';
 import { Student } from '../types/homeroom';
@@ -69,6 +71,39 @@ export function getEffectiveMinusPoints(v: YouthViolationRecord, criteria: Youth
   return Math.abs(pts);
 }
 
+export function isViolationInSemester(
+  v: YouthViolationRecord,
+  semester?: DisciplineSemesterScope,
+  schoolYear?: string
+): boolean {
+  if (!semester || semester === 'all') return true;
+  const hk1Months = new Set([9, 10, 11, 12]);
+  const hk2Months = new Set([1, 2, 3, 4, 5]);
+  const targetMonths = semester === 'HK1' ? hk1Months : hk2Months;
+
+  if (v.violationDate) {
+    const dInfo = parseViolationDateInfo(v.violationDate);
+    if (dInfo) {
+      const m = Number(dInfo.isoDate.slice(5, 7));
+      if (Number.isFinite(m) && m >= 1 && m <= 12) {
+        return targetMonths.has(m);
+      }
+    }
+  }
+  const vMonth = Number(v.monthNumber || 0);
+  if (vMonth >= 1 && vMonth <= 12) {
+    return targetMonths.has(vMonth);
+  }
+  if (v.weekNumber && v.weekNumber > 0) {
+    const wInfo = getWeekInfoByNumber(Number(v.weekNumber), schoolYear || v.schoolYear || '2026–2027');
+    if (wInfo?.startDateIso) {
+      const m = Number(wInfo.startDateIso.slice(5, 7));
+      if (Number.isFinite(m)) return targetMonths.has(m);
+    }
+  }
+  return false;
+}
+
 export function getStudentsWithViolationsByClass(
   violations: YouthViolationRecord[],
   students: Student[] = [],
@@ -76,7 +111,8 @@ export function getStudentsWithViolationsByClass(
   academicYear?: string,
   weekNumber?: number,
   criteria: YouthDisciplineCriterion[] = [],
-  monthNumber?: number
+  monthNumber?: number,
+  semester?: DisciplineSemesterScope
 ): StudentWithViolationsSummary[] {
   const normalizeClassStr = (s?: string) => {
     if (!s) return '';
@@ -121,6 +157,10 @@ export function getStudentsWithViolationsByClass(
           return false;
         }
       } else if (Number(v.weekNumber || 0) !== Number(weekNumber)) {
+        return false;
+      }
+    } else if (semester && semester !== 'all') {
+      if (!isViolationInSemester(v, semester, academicYear)) {
         return false;
       }
     }
@@ -1444,9 +1484,10 @@ export const youthDisciplineService = {
     academicYear?: string,
     weekNumber?: number,
     criteria: YouthDisciplineCriterion[] = [],
-    monthNumber?: number
+    monthNumber?: number,
+    semester?: DisciplineSemesterScope
   ): StudentWithViolationsSummary[] {
-    return getStudentsWithViolationsByClass(violations, students, classId, academicYear, weekNumber, criteria, monthNumber);
+    return getStudentsWithViolationsByClass(violations, students, classId, academicYear, weekNumber, criteria, monthNumber, semester);
   },
 
   calculateClassSummaries(
@@ -1457,7 +1498,9 @@ export const youthDisciplineService = {
     targetYear?: string,
     students: Student[] = [],
     criteria: YouthDisciplineCriterion[] = [],
-    targetMonth?: number
+    targetMonth?: number,
+    customClassifications?: YouthClassificationConfig[] | DisciplineClassificationTier[],
+    targetSemester?: DisciplineSemesterScope
   ): ClassDisciplineSummary[] {
     const baseScore = settings?.baseScore || 100;
 
@@ -1471,7 +1514,7 @@ export const youthDisciplineService = {
       ? getMonthDateRange(targetMonth, targetYear || '2026–2027')
       : null;
 
-    // Filter violations by school year, week, or month if provided
+    // Filter violations by school year, week, month, or semester if provided
     const scopedViolations = violations.filter(v => {
       if (v.status === 'TU_CHOI' || (v.status as any) === 'NHAP') return false;
       if (targetYear && targetYear !== 'All') {
@@ -1499,6 +1542,10 @@ export const youthDisciplineService = {
             return false;
           }
         } else if (Number(v.weekNumber || 0) !== Number(targetWeek)) {
+          return false;
+        }
+      } else if (targetSemester && targetSemester !== 'all') {
+        if (!isViolationInSemester(v, targetSemester, targetYear)) {
           return false;
         }
       }
@@ -1566,16 +1613,18 @@ export const youthDisciplineService = {
         targetYear,
         targetWeek,
         criteria,
-        targetMonth
+        targetMonth,
+        targetSemester
       );
 
-      // Dynamic Classification from Classification Service
+      // Dynamic Classification from Classification Service (half-open [minScore, maxScore), default 80/65/50/0)
       const classifMatch = classificationService.getClassificationByScore(
         finalScore,
-        targetYear || '2026–2027'
+        targetYear || '2026–2027',
+        customClassifications
       );
-      const classification = classifMatch?.name || (finalScore >= 90 ? 'Tốt' : finalScore >= 80 ? 'Khá' : finalScore >= 65 ? 'Đạt' : 'Chưa đạt');
-      const classificationColor = classifMatch?.color || (classification === 'Tốt' ? '#10B981' : classification === 'Khá' ? '#3B82F6' : classification === 'Đạt' ? '#F59E0B' : '#EF4444');
+      const classification = classifMatch?.name || (finalScore >= 80 ? 'Tốt' : finalScore >= 65 ? 'Khá' : finalScore >= 50 ? 'Đạt' : 'Chưa đạt');
+      const classificationColor = classifMatch?.color || (classification === 'Tốt' ? '#10B981' : classification === 'Khá' ? '#2563EB' : classification === 'Đạt' ? '#D97706' : '#DC2626');
 
       // Top violations in this class
       const countMap: Record<string, number> = {};

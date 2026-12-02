@@ -44,7 +44,8 @@ export function exportYouthDisciplineToExcel(
   summaries: ClassDisciplineSummary[],
   violations: YouthViolationRecord[],
   scopeTitle: string,
-  schoolYear: string = '2026–2027'
+  schoolYear: string = '2026–2027',
+  classificationRuleSummary?: string
 ) {
   const wb = XLSX.utils.book_new();
 
@@ -53,6 +54,7 @@ export function exportYouthDisciplineToExcel(
     ['ĐOÀN TNCS HỒ CHÍ MINH - TRƯỜNG THPT SƠN LƯƠNG'],
     [`BẢNG TỔNG HỢP THI ĐUA NỀN NẾP HỌC SINH - ${scopeTitle.toUpperCase()}`],
     [`Năm học: ${schoolYear}`],
+    ...(classificationRuleSummary ? [[`Quy định xếp loại nền nếp: ${classificationRuleSummary}`]] : []),
     [],
     [
       'Xếp hạng',
@@ -143,7 +145,8 @@ export async function exportYouthDisciplineToWord(
   violations: YouthViolationRecord[],
   scopeTitle: string,
   schoolYear: string = '2026–2027',
-  inspectorName: string = 'Ban Thường vụ Đoàn trường'
+  inspectorName: string = 'Ban Thường vụ Đoàn trường',
+  classificationRuleSummary?: string
 ) {
   const tableRows: DocxTableRow[] = [];
 
@@ -388,7 +391,7 @@ export async function exportYouthDisciplineToWord(
           }),
           new DocxParagraph({
             alignment: DocxAlignmentType.CENTER,
-            spacing: { after: 240 },
+            spacing: { after: classificationRuleSummary ? 100 : 240 },
             children: [
               new DocxTextRun({
                 text: `${scopeTitle.toUpperCase()} - NĂM HỌC ${schoolYear}`,
@@ -399,6 +402,23 @@ export async function exportYouthDisciplineToWord(
               })
             ]
           }),
+          ...(classificationRuleSummary
+            ? [
+                new DocxParagraph({
+                  alignment: DocxAlignmentType.CENTER,
+                  spacing: { after: 200 },
+                  children: [
+                    new DocxTextRun({
+                      text: `Mức xếp loại nền nếp: ${classificationRuleSummary}`,
+                      italics: true,
+                      font: 'Times New Roman',
+                      size: 18,
+                      color: '475569'
+                    })
+                  ]
+                })
+              ]
+            : []),
           new DocxTable({
             width: { size: 100, type: DocxWidthType.PERCENTAGE },
             rows: tableRows

@@ -23,7 +23,11 @@ import {
   AcademicEmulationSaveFailure,
   AcademicMovementBonusRecord,
   AcademicMovementBonusInput,
-  AcademicMovementBonusLog
+  AcademicMovementBonusLog,
+  AcademicClassificationTier,
+  AcademicClassificationConfig,
+  AcademicClassificationColor,
+  createDefaultAcademicClassificationTiers
 } from '../types/academicEmulation';
 import { ClassInfo } from '../types/homeroom';
 import { getWeekInfoByNumber, getWeeksForMonth } from '../utils/schoolWeekUtils';
@@ -41,6 +45,7 @@ const ACADEMIC_RECORDS_TTL_MS = 3 * 60 * 1000;
 const COLLECTIONS = {
   RECORDS: 'academic_emulation_records',
   CONFIG: 'academic_emulation_config',
+  CLASSIFICATION_CONFIG: 'academic_classification_config',
   MOVEMENT_BONUSES: 'academic_movement_bonuses',
   MOVEMENT_BONUS_LOGS: 'academic_movement_bonus_logs'
 } as const;
@@ -265,6 +270,253 @@ function assertBrowserOnline(): void {
 }
 
 /**
+ * Infer badge color from a Vietnamese classification label if no explicit color is stored.
+ */
+export function inferClassificationColor(label: string): AcademicClassificationColor {
+  const norm = String(label || '').trim().toLowerCase();
+  if (norm.includes('xuất sắc')) return 'violet';
+  if (norm.includes('chưa đạt') || norm.includes('yếu') || norm.includes('kém')) return 'rose';
+  if (norm.includes('tốt') || norm.includes('giỏi')) return 'emerald';
+  if (norm.includes('khá')) return 'blue';
+  if (norm.includes('đạt') || norm.includes('trung bình')) return 'amber';
+  return 'slate';
+}
+
+const CLASSIFICATION_BADGE_CLASSES: Record<AcademicClassificationColor, string> = {
+  emerald: 'bg-emerald-100 text-emerald-800 border border-emerald-300',
+  blue: 'bg-blue-100 text-blue-800 border border-blue-300',
+  amber: 'bg-amber-100 text-amber-800 border border-amber-300',
+  rose: 'bg-rose-100 text-rose-800 border border-rose-300',
+  violet: 'bg-violet-100 text-violet-800 border border-violet-300',
+  cyan: 'bg-cyan-100 text-cyan-800 border border-cyan-300',
+  slate: 'bg-slate-100 text-slate-800 border border-slate-300'
+};
+
+export function getAcademicClassificationBadgeClass(
+  label?: string,
+  tiers?: AcademicClassificationTier[] | null
+): string {
+  const cleanLabel = String(label || '').trim();
+  const matched = Array.isArray(tiers)
+    ? tiers.find(t => t.label.trim().toLowerCase() === cleanLabel.toLowerCase())
+    : undefined;
+  const color = matched?.color || inferClassificationColor(cleanLabel);
+  return CLASSIFICATION_BADGE_CLASSES[color] || CLASSIFICATION_BADGE_CLASSES.slate;
+}
+
+/**
+ * Normalize and sort academic classification tiers descending by minScore.
+ */
+export function normalizeAcademicClassificationTiers(
+  rawTiers?: AcademicClassificationTier[] | null
+): AcademicClassificationTier[] {
+  if (!Array.isArray(rawTiers) || rawTiers.length === 0) {
+    return createDefaultAcademicClassificationTiers();
+  }
+
+  const cleaned: AcademicClassificationTier[] = rawTiers
+    .map((t, idx) => {
+      const label = String(t?.label || '').trim().slice(0, 60);
+      const parsedMin = Number(t?.minScore);
+      const minScore = Number.isFinite(parsedMin) ? parsedMin : 0;
+      const hasMax = t?.maxScore !== null && t?.maxScore !== undefined && String(t.maxScore).trim() !== '';
+      const parsedMax = hasMax ? Number(t.maxScore) : null;
+      const maxScore = parsedMax !== null && Number.isFinite(parsedMax) ? parsedMax : null;
+      return {
+        id: String(t?.id || `tier_${idx + 1}`),
+        minScore,
+        maxScore,
+        label,
+        color: t?.color || inferClassificationColor(label)
+      };
+    })
+    .filter(t => t.label.length > 0);
+
+  if (cleaned.length === 0) {
+    return createDefaultAcademicClassificationTiers();
+  }
+
+  cleaned.sort((a, b) => {
+    if (b.minScore !== a.minScore) return b.minScore - a.minScore;
+    if (a.maxScore === null && b.maxScore !== null) return -1;
+    if (a.maxScore !== null && b.maxScore === null) return 1;
+    return (b.maxScore ?? 0) - (a.maxScore ?? 0);
+  });
+
+  return cleaned;
+}
+
+export interface ClassificationValidationResult {
+  valid: boolean;
+  errors: string[];
+  warnings: string[];
+}
+
+/**
+ * Validate classification tiers before persisting to Firestore.
+ * Uses half-open intervals [minScore, maxScore) where maxScore === null means unlimited.
+ */
+export function validateAcademicClassificationTiers(
+  tiers: AcademicClassificationTier[]
+): ClassificationValidationResult {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+
+  if (!Array.isArray(tiers) || tiers.length === 0) {
+    return {
+      valid: false,
+      errors: ['Cần có ít nhất 1 mức xếp loại.'],
+      warnings
+    };
+  }
+
+  tiers.forEach((t, idx) => {
+    const rowNum = idx + 1;
+    const label = String(t.label || '').trim();
+    if (!label) {
+      errors.push(`Dòng ${rowNum}: Vui lòng nhập tên xếp loại.`);
+    } else if (label.length > 60) {
+      errors.push(`Dòng ${rowNum}: Tên xếp loại tối đa 60 ký tự.`);
+    }
+
+    if (typeof t.minScore !== 'number' || !Number.isFinite(t.minScore)) {
+      errors.push(`Dòng ${rowNum}: Mức điểm từ phải là số hợp lệ.`);
+    }
+
+    if (t.maxScore !== null) {
+      if (typeof t.maxScore !== 'number' || !Number.isFinite(t.maxScore)) {
+        errors.push(`Dòng ${rowNum}: Mức điểm đến dưới phải là số hợp lệ hoặc "Không giới hạn".`);
+      } else if (Number.isFinite(t.minScore) && t.maxScore <= t.minScore) {
+        errors.push(`Dòng ${rowNum} (${label || 'Chưa đặt tên'}): Điểm "Đến dưới" (${t.maxScore}) phải lớn hơn "Mức điểm từ" (${t.minScore}).`);
+      }
+    }
+  });
+
+  if (errors.length > 0) {
+    return { valid: false, errors, warnings };
+  }
+
+  const unlimitedTiers = tiers.filter(t => t.maxScore === null);
+  if (unlimitedTiers.length > 1) {
+    errors.push('Chỉ được phép có tối đa 1 mức xếp loại cao nhất ở trạng thái "Không giới hạn".');
+  }
+
+  const sorted = [...tiers].sort((a, b) => {
+    if (b.minScore !== a.minScore) return b.minScore - a.minScore;
+    if (a.maxScore === null && b.maxScore !== null) return -1;
+    if (a.maxScore !== null && b.maxScore === null) return 1;
+    return (b.maxScore ?? 0) - (a.maxScore ?? 0);
+  });
+
+  if (unlimitedTiers.length === 1 && sorted[0].maxScore !== null) {
+    errors.push(`Mức "${unlimitedTiers[0].label}" đặt "Không giới hạn" phải có "Mức điểm từ" cao nhất.`);
+  }
+
+  for (let i = 0; i < sorted.length - 1; i++) {
+    const higher = sorted[i];
+    const lower = sorted[i + 1];
+
+    if (lower.maxScore === null) {
+      errors.push(`Mức "${lower.label}" không được để "Không giới hạn" khi nằm dưới mức "${higher.label}".`);
+      continue;
+    }
+
+    if (lower.maxScore > higher.minScore) {
+      errors.push(
+        `Khoảng điểm bị chồng chéo giữa "${higher.label}" (từ ${higher.minScore}) và "${lower.label}" (${lower.minScore} đến dưới ${lower.maxScore}).`
+      );
+    } else if (lower.maxScore < higher.minScore) {
+      warnings.push(
+        `Có khoảng trống điểm từ ${lower.maxScore} đến dưới ${higher.minScore} giữa mức "${lower.label}" và "${higher.label}".`
+      );
+    }
+  }
+
+  return {
+    valid: errors.length === 0,
+    errors,
+    warnings
+  };
+}
+
+/**
+ * Determine class academic classification purely from totalScore (or monthly averageScore)
+ * against the Firestore-stored AcademicClassificationConfig tiers.
+ *
+ * Interval rule:
+ * - maxScore === null: score >= minScore
+ * - maxScore !== null: score >= minScore && score < maxScore
+ * - Scores below the lowest tier's minScore (e.g., negative scores when lowest tier starts at 0)
+ *   fall into the lowest tier (e.g., "Chưa đạt").
+ */
+export function classifyAcademicScore(
+  score: number,
+  classificationConfigOrTiers?: AcademicClassificationConfig | AcademicClassificationTier[] | null
+): string {
+  const numericScore = Number.isFinite(Number(score)) ? Number(score) : 0;
+  const rawTiers = Array.isArray(classificationConfigOrTiers)
+    ? classificationConfigOrTiers
+    : classificationConfigOrTiers?.tiers;
+
+  const tiers = normalizeAcademicClassificationTiers(rawTiers);
+
+  // 1. Exact half-open interval match [minScore, maxScore)
+  for (const tier of tiers) {
+    if (tier.maxScore === null) {
+      if (numericScore >= tier.minScore) {
+        return tier.label;
+      }
+    } else if (numericScore >= tier.minScore && numericScore < tier.maxScore) {
+      return tier.label;
+    }
+  }
+
+  // 2. Scores strictly below lowest tier's minScore (e.g. negative scores < 0) -> lowest tier
+  const lowestTier = tiers[tiers.length - 1];
+  if (lowestTier && numericScore < lowestTier.minScore) {
+    return lowestTier.label;
+  }
+
+  // 3. Fallback if an admin left a gap between tiers or a finite top cap below score
+  const highestTier = tiers[0];
+  if (highestTier && highestTier.maxScore !== null && numericScore >= highestTier.maxScore) {
+    return highestTier.label;
+  }
+
+  for (const tier of tiers) {
+    if (numericScore >= tier.minScore) {
+      return tier.label;
+    }
+  }
+
+  return lowestTier?.label || 'Chưa đạt';
+}
+
+/**
+ * Format active classification rules into a human-readable summary string for UI & Word/Excel reports.
+ */
+export function formatClassificationRuleSummary(
+  classificationConfigOrTiers?: AcademicClassificationConfig | AcademicClassificationTier[] | null
+): string {
+  const rawTiers = Array.isArray(classificationConfigOrTiers)
+    ? classificationConfigOrTiers
+    : classificationConfigOrTiers?.tiers;
+  const tiers = normalizeAcademicClassificationTiers(rawTiers);
+  return tiers
+    .map((t, idx) => {
+      const isLowest = idx === tiers.length - 1;
+      if (t.maxScore === null) {
+        return `${t.label} (≥ ${t.minScore}đ)`;
+      }
+      if (isLowest && t.minScore === 0) {
+        return `${t.label} (< ${t.maxScore}đ)`;
+      }
+      return `${t.label} (${t.minScore} – <${t.maxScore}đ)`;
+    })
+    .join(' • ');
+}
+
+/**
  * Pure score calculation helper — preserves the EXACT school emulation scoring formula
  * and ALL fields on ClassAcademicEmulationRecord.
  */
@@ -272,7 +524,12 @@ export function computeEmulationRecord(
   record: ClassAcademicEmulationRecord,
   config: AcademicEmulationConfig,
   editor?: AcademicEmulationEditorInfo,
-  options?: { preserveUpdatedAt?: boolean; timestamp?: string }
+  options?: {
+    preserveUpdatedAt?: boolean;
+    timestamp?: string;
+    classificationConfig?: AcademicClassificationConfig | AcademicClassificationTier[] | null;
+    preserveClassification?: boolean;
+  }
 ): ClassAcademicEmulationRecord {
   const normYear = normalizeAcademicYear(record.schoolYear);
   const weekNumber = Number(record.weekNumber) || 1;
@@ -307,11 +564,12 @@ export function computeEmulationRecord(
   // Tổng điểm thi đua = bonusPoints - deductionPoints
   const totalScore = bonusPoints - deductionPoints;
 
-  let classification = 'Đạt';
-  if (totalScore >= config.thresholdExcellent) classification = 'Tốt';
-  else if (totalScore >= config.thresholdGood) classification = 'Khá';
-  else if (totalScore >= config.thresholdPass) classification = 'Đạt';
-  else classification = 'Chưa đạt';
+  // Xếp loại căn cứ trực tiếp vào tổng điểm đạt được và bảng cấu hình xếp loại Firestore
+  // Nếu tuần đã khóa và yêu cầu bảo toàn lịch sử -> giữ nguyên xếp loại đã chốt
+  const classification =
+    options?.preserveClassification && record.classification && String(record.classification).trim()
+      ? String(record.classification).trim()
+      : classifyAcademicScore(totalScore, options?.classificationConfig);
 
   const computedMonth = getMonthForSchoolWeek(weekNumber, normYear);
   const resolvedUpdatedAt = options?.preserveUpdatedAt
@@ -407,7 +665,8 @@ function deduplicateRecords(records: ClassAcademicEmulationRecord[]): ClassAcade
 async function confirmDocumentOnServer(
   collectionName: string,
   docId: string,
-  expectedUpdatedAt?: string
+  expectedTimestamp?: string,
+  timestampField: string = 'updatedAt'
 ): Promise<void> {
   assertBrowserOnline();
 
@@ -420,7 +679,7 @@ async function confirmDocumentOnServer(
     if (!snap.exists()) {
       throw new Error('Không xác nhận được bản ghi trên máy chủ Firestore.');
     }
-    if (expectedUpdatedAt && snap.data()?.updatedAt !== expectedUpdatedAt) {
+    if (expectedTimestamp && snap.data()?.[timestampField] !== expectedTimestamp) {
       throw new Error('Dữ liệu trên máy chủ Firestore chưa phản ánh phiên bản vừa lưu.');
     }
   };
@@ -543,6 +802,261 @@ export const academicEmulationService = {
   },
 
   /**
+   * Read Academic Classification Configuration directly from its dedicated Firestore collection
+   * (`academic_classification_config`). Isolated from `academic_emulation_config` so updating
+   * point rules or lock/unlock state can NEVER overwrite classification tiers.
+   */
+  async getClassificationConfig(
+    schoolYear: string = '2026–2027',
+    options?: { force?: boolean }
+  ): Promise<AcademicClassificationConfig> {
+    const normYear = normalizeAcademicYear(schoolYear);
+    const docId = buildEmulationConfigDocId(normYear);
+    const docRef = doc(db, COLLECTIONS.CLASSIFICATION_CONFIG, docId);
+    const initialCfg: AcademicClassificationConfig = {
+      id: docId,
+      schoolYear: normYear,
+      tiers: createDefaultAcademicClassificationTiers()
+    };
+
+    try {
+      return await cachedFirestoreFetch<AcademicClassificationConfig>(
+        `academic:classification_config:${docId}`,
+        ACADEMIC_CONFIG_TTL_MS,
+        async () => {
+          let snap;
+          let confirmedFromServer = false;
+          try {
+            snap = await withStrictTimeout(
+              getDocFromServer(docRef),
+              FIRESTORE_READ_TIMEOUT_MS,
+              'Hết thời gian tải cấu hình xếp loại học tập từ Firestore.'
+            );
+            confirmedFromServer = true;
+          } catch (serverErr) {
+            if (isQuotaExceededError(serverErr)) throw serverErr;
+            snap = await withStrictTimeout(
+              getDoc(docRef),
+              FIRESTORE_READ_TIMEOUT_MS,
+              'Hết thời gian tải cấu hình xếp loại học tập.'
+            );
+          }
+
+          if (snap.exists()) {
+            const raw = snap.data() as Record<string, any>;
+            return {
+              id: docId,
+              schoolYear: normYear,
+              tiers: normalizeAcademicClassificationTiers(raw.tiers),
+              updatedAt: raw.updatedAt,
+              updatedBy: raw.updatedBy,
+              updatedByName: raw.updatedByName,
+              updatedByUid: raw.updatedByUid
+            };
+          }
+
+          // First-time bootstrap: persist initial standard tiers to Firestore only if confirmed absent on server
+          if (confirmedFromServer) {
+            const seedDoc: AcademicClassificationConfig = {
+              ...initialCfg,
+              updatedAt: new Date().toISOString()
+            };
+            try {
+              await withStrictTimeout(
+                setDoc(docRef, stripUndefinedFields(seedDoc), { merge: true }),
+                FIRESTORE_WRITE_TIMEOUT_MS,
+                'Hết thời gian khởi tạo cấu hình xếp loại học tập.'
+              );
+              reportFirestoreSuccess();
+              return seedDoc;
+            } catch {
+              // Non-fatal if offline or read-only user; still return standard tiers
+            }
+          }
+
+          return initialCfg;
+        },
+        { fallback: () => initialCfg, force: options?.force }
+      );
+    } catch (e) {
+      reportFirestoreError(e);
+      logStructuredFirestoreError(e, OperationType.GET, `${COLLECTIONS.CLASSIFICATION_CONFIG}/${docId}`);
+      return initialCfg;
+    }
+  },
+
+  /**
+   * Persist Academic Classification Configuration to its dedicated Firestore collection
+   * (`academic_classification_config`) with strict validation and server confirmation.
+   */
+  async saveClassificationConfig(
+    config: AcademicClassificationConfig,
+    editor?: AcademicEmulationEditorInfo
+  ): Promise<AcademicClassificationConfig> {
+    assertBrowserOnline();
+
+    const validation = validateAcademicClassificationTiers(config.tiers);
+    if (!validation.valid) {
+      throw new Error(validation.errors[0] || 'Cấu hình xếp loại không hợp lệ.');
+    }
+
+    const normYear = normalizeAcademicYear(config.schoolYear);
+    const docId = buildEmulationConfigDocId(normYear);
+    const docRef = doc(db, COLLECTIONS.CLASSIFICATION_CONFIG, docId);
+    const now = new Date().toISOString();
+
+    const normalizedTiers = normalizeAcademicClassificationTiers(config.tiers).map(t => ({
+      id: t.id,
+      minScore: Number(t.minScore),
+      maxScore: t.maxScore === null ? null : Number(t.maxScore),
+      label: String(t.label).trim().slice(0, 60),
+      color: t.color || inferClassificationColor(t.label)
+    }));
+
+    const payload: AcademicClassificationConfig = {
+      id: docId,
+      schoolYear: normYear,
+      tiers: normalizedTiers,
+      updatedAt: now,
+      ...(editor?.username || editor?.email ? { updatedBy: editor.username || editor.email } : {}),
+      ...(editor?.fullName ? { updatedByName: editor.fullName } : {}),
+      ...(editor?.uid || auth.currentUser?.uid ? { updatedByUid: editor?.uid || auth.currentUser?.uid } : {})
+    };
+
+    try {
+      await withStrictTimeout(
+        setDoc(docRef, stripUndefinedFields(payload)),
+        FIRESTORE_WRITE_TIMEOUT_MS,
+        'Hết thời gian chờ lưu cấu hình xếp loại học tập lên Firestore.'
+      );
+      await confirmDocumentOnServer(COLLECTIONS.CLASSIFICATION_CONFIG, docId, payload.updatedAt);
+      reportFirestoreSuccess();
+      invalidateFirestoreCache(`academic:classification_config:${docId}`);
+      return payload;
+    } catch (e) {
+      reportFirestoreError(e);
+      logStructuredFirestoreError(e, OperationType.WRITE, `${COLLECTIONS.CLASSIFICATION_CONFIG}/${docId}`);
+      throw e;
+    }
+  },
+
+  /**
+   * Recalculate and persist ONLY the `classification` field (plus audit metadata) for already-saved
+   * records in the specified weeks.
+   *
+   * GUARANTEES:
+   * - NEVER modifies any score component or `totalScore`.
+   * - NEVER modifies `lockedWeeks` (never unlocks locked weeks).
+   * - Uses `{ merge: true }` updating strictly classification fields only.
+   */
+  async reclassifyRecordsForWeeks(params: {
+    schoolYear: string;
+    weekNumbers: number[];
+    classificationConfig: AcademicClassificationConfig;
+    editor?: AcademicEmulationEditorInfo;
+  }): Promise<{
+    updatedRecords: ClassAcademicEmulationRecord[];
+    updatedCount: number;
+    weekNumbers: number[];
+  }> {
+    assertBrowserOnline();
+
+    const { schoolYear, weekNumbers, classificationConfig, editor } = params;
+    const normYear = normalizeAcademicYear(schoolYear);
+    const targetWeeksSet = new Set(
+      (weekNumbers || []).map(w => Number(w)).filter(w => Number.isFinite(w) && w > 0)
+    );
+
+    if (targetWeeksSet.size === 0) {
+      return { updatedRecords: [], updatedCount: 0, weekNumbers: [] };
+    }
+
+    const allYearRecords = await this.getRecords(normYear, 0, { force: true });
+    const matched = allYearRecords.filter(r => targetWeeksSet.has(Number(r.weekNumber)));
+
+    if (matched.length === 0) {
+      return {
+        updatedRecords: [],
+        updatedCount: 0,
+        weekNumbers: Array.from(targetWeeksSet).sort((a, b) => a - b)
+      };
+    }
+
+    const now = new Date().toISOString();
+    const updatedBy = editor?.username || editor?.email || editor?.uid || '';
+    const updatedByName = editor?.fullName || editor?.username || '';
+
+    const toUpdate: ClassAcademicEmulationRecord[] = [];
+    for (const rec of matched) {
+      const score =
+        rec.totalScore !== undefined && rec.totalScore !== null && Number.isFinite(Number(rec.totalScore))
+          ? Number(rec.totalScore)
+          : (Number(rec.bonusPoints) || 0) - (Number(rec.deductionPoints) || 0);
+      const nextClassification = classifyAcademicScore(score, classificationConfig);
+      if (rec.classification !== nextClassification) {
+        toUpdate.push({
+          ...rec,
+          classification: nextClassification,
+          classificationUpdatedAt: now,
+          ...(updatedBy ? { classificationUpdatedBy: updatedBy } : {}),
+          ...(updatedByName ? { classificationUpdatedByName: updatedByName } : {})
+        });
+      }
+    }
+
+    if (toUpdate.length === 0) {
+      return {
+        updatedRecords: [],
+        updatedCount: 0,
+        weekNumbers: Array.from(targetWeeksSet).sort((a, b) => a - b)
+      };
+    }
+
+    try {
+      for (let i = 0; i < toUpdate.length; i += FIRESTORE_BATCH_LIMIT) {
+        const chunk = toUpdate.slice(i, i + FIRESTORE_BATCH_LIMIT);
+        const batch = writeBatch(db);
+        for (const item of chunk) {
+          const ref = doc(db, COLLECTIONS.RECORDS, item.id);
+          batch.set(
+            ref,
+            stripUndefinedFields({
+              classification: item.classification,
+              classificationUpdatedAt: now,
+              ...(updatedBy ? { classificationUpdatedBy: updatedBy } : {}),
+              ...(updatedByName ? { classificationUpdatedByName: updatedByName } : {})
+            }),
+            { merge: true }
+          );
+        }
+
+        await withStrictTimeout(
+          batch.commit(),
+          FIRESTORE_WRITE_TIMEOUT_MS,
+          'Hết thời gian chờ cập nhật xếp loại lên Firestore.'
+        );
+
+        const verifyItem = chunk[chunk.length - 1];
+        await confirmDocumentOnServer(COLLECTIONS.RECORDS, verifyItem.id, now, 'classificationUpdatedAt');
+      }
+
+      reportFirestoreSuccess();
+      invalidateFirestoreCache(`academic:records:${normYear}:w0`);
+      targetWeeksSet.forEach(w => invalidateFirestoreCache(`academic:records:${normYear}:w${w}`));
+
+      return {
+        updatedRecords: toUpdate,
+        updatedCount: toUpdate.length,
+        weekNumbers: Array.from(targetWeeksSet).sort((a, b) => a - b)
+      };
+    } catch (e) {
+      reportFirestoreError(e);
+      logStructuredFirestoreError(e, OperationType.WRITE, COLLECTIONS.RECORDS);
+      throw e;
+    }
+  },
+
+  /**
    * Read emulation records directly from Firestore with TTL caching & quota circuit breaker.
    * Supports both hyphen ("2026-2027") and legacy en-dash ("2026–2027") year formats.
    */
@@ -608,10 +1122,14 @@ export const academicEmulationService = {
     classes: ClassInfo[],
     schoolYear: string,
     weekNumber: number,
-    config: AcademicEmulationConfig
+    config: AcademicEmulationConfig,
+    classificationConfig?: AcademicClassificationConfig | null
   ): Promise<{ records: ClassAcademicEmulationRecord[]; persistedIds: Set<string>; latestSavedAt: string | null; latestSavedBy: string | null }> {
     const existing = await this.getRecords(schoolYear, weekNumber);
     const normYear = normalizeAcademicYear(schoolYear);
+    const isWeekLocked = Array.isArray(config.lockedWeeks)
+      ? config.lockedWeeks.map(Number).includes(Number(weekNumber))
+      : false;
     const persistedIds = new Set<string>();
     const results: ClassAcademicEmulationRecord[] = [];
     let latestSavedAt: string | null = null;
@@ -637,7 +1155,11 @@ export const academicEmulationService = {
           },
           config,
           undefined,
-          { preserveUpdatedAt: true }
+          {
+            preserveUpdatedAt: true,
+            classificationConfig,
+            preserveClassification: isWeekLocked && Boolean(found.classification && String(found.classification).trim())
+          }
         );
         if (normalized.updatedAt) {
           if (!latestSavedAt || Date.parse(normalized.updatedAt) > Date.parse(latestSavedAt)) {
@@ -669,7 +1191,7 @@ export const academicEmulationService = {
           },
           config,
           undefined,
-          { preserveUpdatedAt: true }
+          { preserveUpdatedAt: true, classificationConfig }
         );
         results.push(template);
       }
@@ -685,9 +1207,10 @@ export const academicEmulationService = {
     classes: ClassInfo[],
     schoolYear: string,
     weekNumber: number,
-    config: AcademicEmulationConfig
+    config: AcademicEmulationConfig,
+    classificationConfig?: AcademicClassificationConfig | null
   ): Promise<ClassAcademicEmulationRecord[]> {
-    const { records } = await this.loadWeekRecords(classes, schoolYear, weekNumber, config);
+    const { records } = await this.loadWeekRecords(classes, schoolYear, weekNumber, config, classificationConfig);
     return records;
   },
 
@@ -697,10 +1220,11 @@ export const academicEmulationService = {
   async saveRecord(
     record: ClassAcademicEmulationRecord,
     config: AcademicEmulationConfig,
-    editor?: AcademicEmulationEditorInfo
+    editor?: AcademicEmulationEditorInfo,
+    classificationConfig?: AcademicClassificationConfig | null
   ): Promise<ClassAcademicEmulationRecord> {
     assertBrowserOnline();
-    const payload = computeEmulationRecord(record, config, editor);
+    const payload = computeEmulationRecord(record, config, editor, { classificationConfig });
     const docRef = doc(db, COLLECTIONS.RECORDS, payload.id);
 
     try {
@@ -729,7 +1253,8 @@ export const academicEmulationService = {
   async saveWeekRecordsBatch(
     records: ClassAcademicEmulationRecord[],
     config: AcademicEmulationConfig,
-    editor?: AcademicEmulationEditorInfo
+    editor?: AcademicEmulationEditorInfo,
+    classificationConfig?: AcademicClassificationConfig | null
   ): Promise<AcademicEmulationBatchSaveResult> {
     const savedAt = new Date().toISOString();
 
@@ -744,7 +1269,7 @@ export const academicEmulationService = {
     }
 
     const prepared = records.map(rec =>
-      computeEmulationRecord(rec, config, editor, { timestamp: savedAt })
+      computeEmulationRecord(rec, config, editor, { timestamp: savedAt, classificationConfig })
     );
 
     // Check online status before writing so we never return false success while offline
@@ -889,7 +1414,8 @@ export const academicEmulationService = {
     monthNumber: number,
     schoolYear: string,
     config: AcademicEmulationConfig,
-    activeWeeks?: number[]
+    activeWeeks?: number[],
+    classificationConfig?: AcademicClassificationConfig | null
   ): MonthlyEmulationSummary[] {
     const normYear = normalizeAcademicYear(schoolYear);
     const targetWeeks =
@@ -955,11 +1481,7 @@ export const academicEmulationService = {
       const effectiveTotal = recordedCount > 0 ? sumScores : 0;
       const averageScore = Math.round((effectiveTotal / divisor) * 10) / 10;
 
-      let classification = 'Đạt';
-      if (averageScore >= config.thresholdExcellent) classification = 'Tốt';
-      else if (averageScore >= config.thresholdGood) classification = 'Khá';
-      else if (averageScore >= config.thresholdPass) classification = 'Đạt';
-      else classification = 'Chưa đạt';
+      const classification = classifyAcademicScore(averageScore, classificationConfig);
 
       return {
         classId: cls.id,
@@ -1153,6 +1675,7 @@ export const academicEmulationService = {
     existingClassBonuses: AcademicMovementBonusRecord[];
     input: AcademicMovementBonusInput;
     config: AcademicEmulationConfig;
+    classificationConfig?: AcademicClassificationConfig | null;
     editor?: AcademicEmulationEditorInfo;
     preserveLegacyPoints?: number;
   }): Promise<{
@@ -1164,7 +1687,7 @@ export const academicEmulationService = {
   }> {
     assertBrowserOnline();
 
-    const { baseClassRecord, existingClassBonuses, input, config, editor, preserveLegacyPoints } = params;
+    const { baseClassRecord, existingClassBonuses, input, config, classificationConfig, editor, preserveLegacyPoints } = params;
     const normYear = normalizeAcademicYear(baseClassRecord.schoolYear);
     const weekNumber = Number(baseClassRecord.weekNumber) || 1;
     const monthNumber = getMonthForSchoolWeek(weekNumber, normYear);
@@ -1281,7 +1804,7 @@ export const academicEmulationService = {
       },
       config,
       editor,
-      { timestamp: now }
+      { timestamp: now, classificationConfig }
     );
 
     const logId = `${yearKey}_w${weekNumber}_${baseClassRecord.classId}_log_${Date.now()}_${Math.random()
@@ -1362,6 +1885,7 @@ export const academicEmulationService = {
     existingClassBonuses: AcademicMovementBonusRecord[];
     bonusId: string;
     config: AcademicEmulationConfig;
+    classificationConfig?: AcademicClassificationConfig | null;
     editor?: AcademicEmulationEditorInfo;
   }): Promise<{
     deletedBonusId: string;
@@ -1371,7 +1895,7 @@ export const academicEmulationService = {
   }> {
     assertBrowserOnline();
 
-    const { baseClassRecord, existingClassBonuses, bonusId, config, editor } = params;
+    const { baseClassRecord, existingClassBonuses, bonusId, config, classificationConfig, editor } = params;
     const target = existingClassBonuses.find(b => b.id === bonusId);
     if (!target) {
       throw new Error('Không tìm thấy bản ghi điểm thưởng phong trào cần xóa.');
@@ -1401,7 +1925,7 @@ export const academicEmulationService = {
       },
       config,
       editor,
-      { timestamp: now }
+      { timestamp: now, classificationConfig }
     );
 
     const yearKey = normYear.replace(/[^a-zA-Z0-9]/g, '_');

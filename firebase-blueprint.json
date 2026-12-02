@@ -186,6 +186,91 @@
         "timestamp": { "type": "string" }
       },
       "required": ["id", "bonusId", "schoolYear", "weekNumber", "classId", "action", "activityName", "summary", "performedByName", "timestamp"]
+    },
+    "academic_classification_config": {
+      "title": "Academic Classification Config",
+      "description": "Cấu hình bảng mức điểm xếp loại thi đua học tập theo năm học (tách biệt với cấu hình điểm và khóa tuần)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "schoolYear": { "type": "string" },
+        "tiers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "minScore": { "type": "number" },
+              "maxScore": { "type": ["number", "null"] },
+              "label": { "type": "string", "maxLength": 60 },
+              "color": { "type": "string" }
+            },
+            "required": ["id", "minScore", "label"]
+          }
+        },
+        "updatedAt": { "type": "string" },
+        "updatedBy": { "type": "string" },
+        "updatedByName": { "type": "string" },
+        "updatedByUid": { "type": "string" }
+      },
+      "required": ["id", "schoolYear", "tiers"]
+    },
+    "combined_classification_config": {
+      "title": "Combined Classification Config",
+      "description": "Cấu hình bảng mức điểm xếp loại thi đua tổng hợp (Tuần, Tháng, Học kỳ I, Học kỳ II, Cả năm) theo năm học",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "schoolYear": { "type": "string" },
+        "tiers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "minScore": { "type": "number" },
+              "maxScore": { "type": ["number", "null"] },
+              "label": { "type": "string", "maxLength": 60 },
+              "color": { "type": "string" }
+            },
+            "required": ["id", "minScore", "label"]
+          }
+        },
+        "updatedAt": { "type": "string" },
+        "updatedBy": { "type": "string" },
+        "updatedByName": { "type": "string" },
+        "updatedByUid": { "type": "string" }
+      },
+      "required": ["id", "schoolYear", "tiers"]
+    },
+    "discipline_classification_config": {
+      "title": "Discipline Classification Config",
+      "description": "Cấu hình bảng mức điểm xếp loại nền nếp học sinh (Đoàn TN – Nền nếp học sinh) theo năm học",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "schoolYear": { "type": "string" },
+        "tiers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "minScore": { "type": "number" },
+              "maxScore": { "type": ["number", "null"] },
+              "label": { "type": "string", "maxLength": 60 },
+              "color": { "type": "string" },
+              "sortOrder": { "type": "number" }
+            },
+            "required": ["id", "minScore", "label"]
+          }
+        },
+        "updatedAt": { "type": "string" },
+        "updatedBy": { "type": "string" },
+        "updatedByName": { "type": "string" },
+        "updatedByUid": { "type": "string" }
+      },
+      "required": ["id", "schoolYear", "tiers"]
     }
   },
   "firestore": {
@@ -196,6 +281,18 @@
     "/academic_emulation_records/{recordId}": {
       "schema": "academic_emulation_records",
       "description": "Weekly academic emulation records per class including movementBonusPoints"
+    },
+    "/academic_classification_config/{configId}": {
+      "schema": "academic_classification_config",
+      "description": "Per-school-year classification tiers configuration for Academic Tracking module"
+    },
+    "/combined_classification_config/{configId}": {
+      "schema": "combined_classification_config",
+      "description": "Per-school-year unified classification tiers configuration for Combined Emulation module (week, month, semesters, full year)"
+    },
+    "/discipline_classification_config/{configId}": {
+      "schema": "discipline_classification_config",
+      "description": "Per-school-year discipline classification tiers configuration for Youth Discipline module (week, month, semesters, full year)"
     },
     "/academic_movement_bonuses/{bonusId}": {
       "schema": "academic_movement_bonuses",
@@ -211,11 +308,11 @@
     },
     "/monthly_emulation_locks/{lockId}": {
       "schema": "monthly_emulation_locks",
-      "description": "Monthly lock state for combined emulation results"
+      "description": "Monthly lock state for combined emulation results including optional historical classification snapshot"
     },
     "/monthly_emulation_bonus_logs/{logId}": {
       "schema": "monthly_emulation_bonus_logs",
-      "description": "Audit logs of monthly bonus edits and month lock/unlock actions"
+      "description": "Audit logs of monthly bonus edits, classification snapshot updates, and month lock/unlock actions"
     }
   }
 }

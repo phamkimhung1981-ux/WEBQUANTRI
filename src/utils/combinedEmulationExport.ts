@@ -40,11 +40,12 @@ export function exportMonthlyCombinedToExcel(
   rows: MonthlyCombinedRow[],
   monthNumber: number,
   schoolYear: string,
-  lockInfo?: MonthlyEmulationLock | null
+  lockInfo?: MonthlyEmulationLock | null,
+  classificationRuleSummary?: string
 ) {
   const wb = XLSX.utils.book_new();
 
-  const headerRows = [
+  const headerRows: (string | number)[][] = [
     ['TRƯỜNG THPT SƠN LƯƠNG'],
     [`KẾT QUẢ XẾP LOẠI THI ĐUA TỔNG HỢP CÁC LỚP – THÁNG ${monthNumber} (NĂM HỌC ${schoolYear})`],
     [
@@ -52,6 +53,7 @@ export function exportMonthlyCombinedToExcel(
         lockInfo?.isLocked ? 'Đã khóa tháng' : 'Đang mở'
       }`
     ],
+    ...(classificationRuleSummary ? [[`Ngưỡng xếp loại áp dụng: ${classificationRuleSummary}`]] : []),
     [],
     [
       'STT',
@@ -114,16 +116,18 @@ export function exportPeriodCombinedToExcel(
   rows: PeriodCombinedRow[],
   periodTitle: string,
   includedMonths: number[],
-  schoolYear: string
+  schoolYear: string,
+  classificationRuleSummary?: string
 ) {
   const wb = XLSX.utils.book_new();
 
-  const headerRows = [
+  const headerRows: (string | number)[][] = [
     ['TRƯỜNG THPT SƠN LƯƠNG'],
     [`KẾT QUẢ XẾP LOẠI THI ĐUA TỔNG HỢP CÁC LỚP – ${periodTitle.toUpperCase()} (NĂM HỌC ${schoolYear})`],
     [
       `Các tháng tính trong kỳ: ${includedMonths.map(m => `Tháng ${m}`).join(', ')} • Điểm thưởng tháng chỉ tính 1 lần theo từng tháng, không tính trùng.`
     ],
+    ...(classificationRuleSummary ? [[`Ngưỡng xếp loại áp dụng: ${classificationRuleSummary}`]] : []),
     [],
     [
       'STT',
@@ -193,6 +197,172 @@ export function exportPeriodCombinedToExcel(
   );
 }
 
+export async function exportPeriodCombinedToWord(
+  rows: PeriodCombinedRow[],
+  periodTitle: string,
+  includedMonths: number[],
+  schoolYear: string,
+  signerName: string = 'BAN GIÁM HIỆU',
+  classificationRuleSummary?: string
+) {
+  const cellBorders = {
+    top: { style: BorderStyle.SINGLE, size: 1, color: 'CBD5E1' },
+    bottom: { style: BorderStyle.SINGLE, size: 1, color: 'CBD5E1' },
+    left: { style: BorderStyle.SINGLE, size: 1, color: 'CBD5E1' },
+    right: { style: BorderStyle.SINGLE, size: 1, color: 'CBD5E1' }
+  };
+
+  const makeHeaderCell = (text: string) =>
+    new TableCell({
+      borders: cellBorders,
+      shading: { fill: 'EFF6FF', type: ShadingType.CLEAR },
+      children: [
+        new Paragraph({
+          alignment: AlignmentType.CENTER,
+          children: [new TextRun({ text, bold: true, size: 19, font: 'Times New Roman' })]
+        })
+      ]
+    });
+
+  const makeDataCell = (
+    text: string,
+    align: (typeof AlignmentType)[keyof typeof AlignmentType] = AlignmentType.CENTER,
+    bold = false
+  ) =>
+    new TableCell({
+      borders: cellBorders,
+      children: [
+        new Paragraph({
+          alignment: align,
+          children: [new TextRun({ text, bold, size: 19, font: 'Times New Roman' })]
+        })
+      ]
+    });
+
+  const headers = [
+    'STT',
+    'Lớp',
+    'Nền nếp (TB)',
+    'Học tập (TB)',
+    'Bình quân',
+    'Tổng thưởng kỳ',
+    'Tổng điểm kỳ',
+    'Thứ hạng',
+    'Xếp loại'
+  ];
+
+  const tableRows: TableRow[] = [
+    new TableRow({
+      tableHeader: true,
+      children: headers.map(h => makeHeaderCell(h))
+    }),
+    ...rows.map(
+      (r, idx) =>
+        new TableRow({
+          children: [
+            makeDataCell(String(idx + 1)),
+            makeDataCell(r.className, AlignmentType.CENTER, true),
+            makeDataCell(formatScoreDisplay(r.avgDisciplineScore)),
+            makeDataCell(formatScoreDisplay(r.avgAcademicScore)),
+            makeDataCell(formatScoreDisplay(r.avgBaseScore)),
+            makeDataCell(
+              r.totalBonusPoints > 0
+                ? `+${formatScoreDisplay(r.totalBonusPoints)}`
+                : formatScoreDisplay(r.totalBonusPoints)
+            ),
+            makeDataCell(formatScoreDisplay(r.totalPeriodScore), AlignmentType.CENTER, true),
+            makeDataCell(String(r.rank), AlignmentType.CENTER, true),
+            makeDataCell(r.classification, AlignmentType.CENTER, true)
+          ]
+        })
+    )
+  ];
+
+  const docObj = new Document({
+    sections: [
+      {
+        children: [
+          new Paragraph({
+            alignment: AlignmentType.CENTER,
+            children: [
+              new TextRun({
+                text: 'TRƯỜNG THPT SƠN LƯƠNG',
+                bold: true,
+                size: 24,
+                font: 'Times New Roman'
+              })
+            ]
+          }),
+          new Paragraph({
+            alignment: AlignmentType.CENTER,
+            spacing: { before: 120, after: 80 },
+            children: [
+              new TextRun({
+                text: `KẾT QUẢ XẾP LOẠI THI ĐUA TỔNG HỢP CÁC LỚP – ${periodTitle.toUpperCase()}`,
+                bold: true,
+                size: 26,
+                font: 'Times New Roman'
+              })
+            ]
+          }),
+          new Paragraph({
+            alignment: AlignmentType.CENTER,
+            spacing: { after: classificationRuleSummary ? 80 : 200 },
+            children: [
+              new TextRun({
+                text: `Năm học ${schoolYear} • Các tháng tính trong kỳ: ${includedMonths.map(m => `Tháng ${m}`).join(', ')}`,
+                italics: true,
+                size: 20,
+                font: 'Times New Roman'
+              })
+            ]
+          }),
+          ...(classificationRuleSummary
+            ? [
+                new Paragraph({
+                  alignment: AlignmentType.CENTER,
+                  spacing: { after: 200 },
+                  children: [
+                    new TextRun({
+                      text: `Ngưỡng xếp loại: ${classificationRuleSummary}`,
+                      italics: true,
+                      size: 19,
+                      font: 'Times New Roman'
+                    })
+                  ]
+                })
+              ]
+            : []),
+          new Table({
+            width: { size: 100, type: WidthType.PERCENTAGE },
+            rows: tableRows
+          }),
+          new Paragraph({
+            alignment: AlignmentType.RIGHT,
+            spacing: { before: 360 },
+            children: [
+              new TextRun({
+                text: `Xác nhận của ${signerName}`,
+                bold: true,
+                size: 21,
+                font: 'Times New Roman'
+              })
+            ]
+          })
+        ]
+      }
+    ]
+  });
+
+  const blob = await Packer.toBlob(docObj);
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `Ket_qua_thi_dua_${periodTitle.replace(/\s+/g, '_')}_${schoolYear.replace(/[^0-9]/g, '_')}.docx`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 export function exportBonusHistoryToExcel(
   classes: ClassInfo[],
   bonuses: MonthlyEmulationBonus[],
@@ -255,7 +425,8 @@ export function exportBonusHistoryToExcel(
     UPDATE_BONUS: 'Điều chỉnh điểm thưởng',
     CLEAR_BONUS: 'Xóa điểm thưởng',
     LOCK_MONTH: 'Khóa kết quả tháng',
-    UNLOCK_MONTH: 'Mở khóa tháng (Quản trị)'
+    UNLOCK_MONTH: 'Mở khóa tháng (Quản trị)',
+    RECLASSIFY_LOCKED_MONTH: 'Áp dụng ngưỡng xếp loại cho tháng đã chốt'
   };
   const logRows = logs.map(l => [
     formatDateTimeShort(l.timestamp),
@@ -293,7 +464,8 @@ export async function exportMonthlyCombinedToWord(
   rows: MonthlyCombinedRow[],
   monthNumber: number,
   schoolYear: string,
-  signerName: string = 'BAN GIÁM HIỆU'
+  signerName: string = 'BAN GIÁM HIỆU',
+  classificationRuleSummary?: string
 ) {
   const cellBorders = {
     top: { style: BorderStyle.SINGLE, size: 1, color: 'CBD5E1' },
@@ -393,7 +565,7 @@ export async function exportMonthlyCombinedToWord(
           }),
           new Paragraph({
             alignment: AlignmentType.CENTER,
-            spacing: { after: 200 },
+            spacing: { after: classificationRuleSummary ? 80 : 200 },
             children: [
               new TextRun({
                 text: `Năm học ${schoolYear} • Công thức: Tổng điểm tháng = (Điểm nền nếp + Điểm học tập) / 2 + Điểm thưởng cuối tháng`,
@@ -403,6 +575,22 @@ export async function exportMonthlyCombinedToWord(
               })
             ]
           }),
+          ...(classificationRuleSummary
+            ? [
+                new Paragraph({
+                  alignment: AlignmentType.CENTER,
+                  spacing: { after: 200 },
+                  children: [
+                    new TextRun({
+                      text: `Ngưỡng xếp loại: ${classificationRuleSummary}`,
+                      italics: true,
+                      size: 19,
+                      font: 'Times New Roman'
+                    })
+                  ]
+                })
+              ]
+            : []),
           new Table({
             width: { size: 100, type: WidthType.PERCENTAGE },
             rows: tableRows
@@ -446,11 +634,18 @@ function getWeeklyStatusLabel(row: WeeklyCombinedRow): string {
   return 'Chưa có dữ liệu';
 }
 
+function getWeeklyMissingClassificationText(row: WeeklyCombinedRow): string {
+  if (row.dataStatus === 'missing_academic') return 'Thiếu học tập';
+  if (row.dataStatus === 'missing_discipline') return 'Thiếu nền nếp';
+  return 'Chưa có dữ liệu';
+}
+
 export function exportWeeklyCombinedToExcel(
   rows: WeeklyCombinedRow[],
   weekRange: WeeklyDisplayRange,
   schoolYear: string,
-  stats?: WeeklyCombinedStats
+  stats?: WeeklyCombinedStats,
+  classificationRuleSummary?: string
 ) {
   const wb = XLSX.utils.book_new();
   const exportedAt = formatCurrentExportDate();
@@ -462,6 +657,7 @@ export function exportWeeklyCombinedToExcel(
     [
       `Công thức: Điểm tổng hợp tuần = (Điểm nền nếp tuần + Điểm học tập tuần) / 2 (Tỷ trọng 50% – 50%, không cộng điểm thưởng cuối tháng)`
     ],
+    ...(classificationRuleSummary ? [[`Ngưỡng xếp loại áp dụng: ${classificationRuleSummary}`]] : []),
     [
       `Ngày xuất báo cáo: ${exportedAt}${
         stats
@@ -493,7 +689,7 @@ export function exportWeeklyCombinedToExcel(
     r.academicScore !== null ? r.academicScore : 'Chưa có dữ liệu',
     r.averageScore !== null ? r.averageScore : 'Chưa đủ dữ liệu',
     r.rank !== null ? r.rank : '—',
-    r.classification || 'Chưa có dữ liệu',
+    r.classification || getWeeklyMissingClassificationText(r),
     getWeeklyStatusLabel(r)
   ]);
 
@@ -523,7 +719,8 @@ export async function exportWeeklyCombinedToWord(
   rows: WeeklyCombinedRow[],
   weekRange: WeeklyDisplayRange,
   schoolYear: string,
-  signerName: string = 'BAN GIÁM HIỆU'
+  signerName: string = 'BAN GIÁM HIỆU',
+  classificationRuleSummary?: string
 ) {
   const exportedAt = formatCurrentExportDate();
   const cellBorders = {
@@ -607,7 +804,7 @@ export async function exportWeeklyCombinedToWord(
               r.rank !== null
             ),
             makeDataCell(
-              r.classification || 'Chưa có dữ liệu',
+              r.classification || getWeeklyMissingClassificationText(r),
               AlignmentType.CENTER,
               Boolean(r.classification),
               !r.classification
@@ -666,7 +863,7 @@ export async function exportWeeklyCombinedToWord(
           }),
           new Paragraph({
             alignment: AlignmentType.CENTER,
-            spacing: { after: 180 },
+            spacing: { after: classificationRuleSummary ? 70 : 180 },
             children: [
               new TextRun({
                 text: `Công thức: Điểm tổng hợp tuần = (Điểm nền nếp tuần + Điểm học tập tuần) / 2 • Ngày xuất báo cáo: ${exportedAt}`,
@@ -676,6 +873,22 @@ export async function exportWeeklyCombinedToWord(
               })
             ]
           }),
+          ...(classificationRuleSummary
+            ? [
+                new Paragraph({
+                  alignment: AlignmentType.CENTER,
+                  spacing: { after: 180 },
+                  children: [
+                    new TextRun({
+                      text: `Ngưỡng xếp loại: ${classificationRuleSummary}`,
+                      italics: true,
+                      size: 19,
+                      font: 'Times New Roman'
+                    })
+                  ]
+                })
+              ]
+            : []),
           new Table({
             width: { size: 100, type: WidthType.PERCENTAGE },
             rows: tableRows
