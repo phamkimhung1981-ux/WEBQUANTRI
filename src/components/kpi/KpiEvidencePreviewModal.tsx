@@ -37,7 +37,7 @@ export default function KpiEvidencePreviewModal({
     <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-900/80 backdrop-blur-md animate-fade-in">
       <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="bg-slate-900 text-white px-5 py-4 flex items-center justify-between border-b border-slate-800">
+        <div className="bg-slate-900 text-white px-5 py-4 flex items-center justify-between border-b border-slate-800 shrink-0">
           <div className="flex items-center gap-3 min-w-0 pr-4">
             <div className="p-2 rounded-xl bg-white/10 text-blue-300 shrink-0">
               {isImage && <ImageIcon size={20} />}
@@ -75,7 +75,7 @@ export default function KpiEvidencePreviewModal({
         </div>
 
         {/* Content Preview */}
-        <div className="flex-1 overflow-auto p-6 bg-slate-100 flex items-center justify-center min-h-[350px]">
+        <div className="flex-1 min-h-0 overflow-auto custom-scrollbar p-6 bg-slate-100 flex items-center justify-center">
           {isImage && (
             <div className="max-w-full max-h-full flex flex-col items-center justify-center">
               <img
@@ -125,7 +125,7 @@ export default function KpiEvidencePreviewModal({
         </div>
 
         {/* Footer info */}
-        <div className="bg-slate-50 px-5 py-3 border-t border-slate-200 text-xs text-slate-600 flex flex-wrap items-center justify-between gap-2">
+        <div className="bg-slate-50 px-5 py-3 border-t border-slate-200 text-xs text-slate-600 flex flex-wrap items-center justify-between gap-2 shrink-0">
           <span>
             Tiêu chí: <strong>{file.criterionCode || file.criterionId}</strong> • Mã phiếu: <span className="font-mono">{file.formId}</span>
           </span>

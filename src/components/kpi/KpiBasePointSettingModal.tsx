@@ -118,11 +118,11 @@ export default function KpiBasePointSettingModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
-      <div className="relative w-full max-w-md bg-white/95 backdrop-blur-2xl rounded-[24px] shadow-2xl border border-white/50 border border-slate-100 overflow-hidden animate-in fade-in zoom-in duration-200">
+    <div className="fixed inset-0 z-[1100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+      <div className="relative w-full max-w-md max-h-[90vh] flex flex-col bg-white/95 backdrop-blur-2xl rounded-[24px] shadow-2xl border border-white/50 border border-slate-100 overflow-hidden animate-in fade-in zoom-in duration-200">
         
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 bg-blue-600 text-white">
+        <div className="flex items-center justify-between px-5 py-4 bg-blue-600 text-white shrink-0">
           <div className="flex items-center gap-2.5">
             <Settings className="w-5 h-5 text-white" />
             <h3 className="font-bold text-sm">Cấu hình Điểm KPI Đầu tháng</h3>
@@ -136,7 +136,8 @@ export default function KpiBasePointSettingModal({
         </div>
 
         {/* Content */}
-        <form onSubmit={handleSubmit} className="p-5 space-y-4">
+        <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+          <div className="p-5 space-y-4 flex-1 min-h-0 overflow-y-auto custom-scrollbar">
           <p className="text-xs text-slate-600">
             Điểm đầu tháng là mức điểm nền ban đầu (mặc định 100 điểm) để cộng điểm thưởng và trừ điểm vi phạm trong tháng.
           </p>
@@ -278,7 +279,9 @@ export default function KpiBasePointSettingModal({
             )}
           </div>
 
-          <div className="flex items-center justify-end gap-2.5 pt-2">
+          </div>
+
+          <div className="flex items-center justify-end gap-2.5 px-5 py-3.5 border-t border-slate-100 bg-slate-50/50 shrink-0">
             <button
               type="button"
               onClick={onClose}

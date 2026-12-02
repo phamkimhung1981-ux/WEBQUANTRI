@@ -33,11 +33,11 @@ export default function KpiHistoryModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
-      <div className="relative w-full max-w-xl bg-white/95 backdrop-blur-2xl rounded-[24px] shadow-2xl border border-white/50 border border-slate-100 overflow-hidden my-6 animate-in fade-in zoom-in duration-200">
+    <div className="fixed inset-0 z-[1100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+      <div className="relative w-full max-w-xl max-h-[90vh] flex flex-col bg-white/95 backdrop-blur-2xl rounded-[24px] shadow-2xl border border-white/50 border border-slate-100 overflow-hidden animate-in fade-in zoom-in duration-200">
         
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 bg-slate-900 text-white">
+        <div className="flex items-center justify-between px-6 py-4 bg-slate-900 text-white shrink-0">
           <div className="flex items-center gap-2.5">
             <div className="p-2 bg-white/10 rounded-xl">
               <History className="w-5 h-5 text-blue-400" />
@@ -56,7 +56,7 @@ export default function KpiHistoryModal({
         </div>
 
         {/* Content */}
-        <div className="p-6 space-y-5 max-h-[75vh] overflow-y-auto">
+        <div className="p-6 space-y-5 flex-1 min-h-0 overflow-y-auto custom-scrollbar">
           {/* Main info card */}
           <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
             <div className="flex items-center justify-between">
@@ -211,7 +211,7 @@ export default function KpiHistoryModal({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-end px-6 py-3 bg-slate-50 border-t border-slate-200">
+        <div className="flex items-center justify-end px-6 py-3 bg-slate-50 border-t border-slate-200 shrink-0">
           <button
             onClick={onClose}
             className="px-4 py-2 text-xs font-semibold text-slate-700 border hover:bg-slate-100 transition-colors bg-white/90 backdrop-blur-xl rounded-[20px] border border-white/40 shadow-[0_4px_24px_-8px_rgba(0,0,0,0.05)]"

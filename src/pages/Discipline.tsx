@@ -1225,11 +1225,11 @@ export default function Discipline() {
 
       {/* Modal Đánh giá & Ghi nhận (Tạo mới & Sửa) */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
-          <div className="bg-white/95 backdrop-blur-2xl rounded-[24px] shadow-2xl border border-white/50 w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
+          <div className="bg-white/95 backdrop-blur-2xl rounded-[24px] shadow-2xl border border-white/50 w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
             
             {/* Modal Header */}
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+            <div className="shrink-0 px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
               <div>
                 <h3 className="text-lg font-bold text-slate-900">
                   {editingSession ? 'Chỉnh sửa Phiếu Đánh giá & Nhận xét' : 'Lập Phiếu Đánh giá & Ghi nhận Nền nếp'}
@@ -1247,7 +1247,7 @@ export default function Discipline() {
             </div>
             
             {/* Modal Body */}
-            <div className="p-6 overflow-y-auto">
+            <div className="flex-1 min-h-0 p-6 overflow-y-auto custom-scrollbar">
               <form id="discipline-form" onSubmit={checkEmptyAndSubmit} className="grid grid-cols-1 md:grid-cols-12 gap-8">
                 
                 {/* Cột trái: Thông tin CBGVNV & Thời gian (5 cột) */}
@@ -1623,7 +1623,7 @@ export default function Discipline() {
             </div>
 
             {/* Modal Footer */}
-            <div className="px-6 py-4 border-t border-slate-100 flex items-center justify-end gap-3 bg-slate-50">
+            <div className="shrink-0 px-6 py-4 border-t border-slate-100 flex items-center justify-end gap-3 bg-slate-50">
               <button 
                 type="button" 
                 onClick={() => setIsModalOpen(false)} 
@@ -1645,10 +1645,10 @@ export default function Discipline() {
 
       {/* Cảnh báo khi còn tiêu chí chưa nhận xét */}
       {isWarningModalOpen && (
-        <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white/95 backdrop-blur-2xl rounded-[24px] shadow-2xl border border-white/50 w-full max-w-md p-6 space-y-4 animate-in fade-in zoom-in-95 duration-200">
-            <div className="flex items-center gap-3 text-amber-600">
-              <div className="p-3 bg-amber-50 rounded-xl">
+        <div className="fixed inset-0 z-[1200] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white/95 backdrop-blur-2xl rounded-[24px] shadow-2xl border border-white/50 w-full max-w-md max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+            <div className="shrink-0 flex items-center gap-3 text-amber-600 px-6 pt-5 pb-3 border-b border-slate-100">
+              <div className="p-3 bg-amber-50 rounded-xl shrink-0">
                 <AlertTriangle className="w-6 h-6" />
               </div>
               <h3 className="text-base font-bold text-slate-900">
@@ -1656,11 +1656,13 @@ export default function Discipline() {
               </h3>
             </div>
 
-            <p className="text-sm text-slate-600 leading-relaxed">
-              Còn <span className="font-bold text-amber-600">{uncommentedCount} tiêu chí</span> chưa có nhận xét. Bạn có muốn lưu phiếu không?
-            </p>
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar px-6 py-4">
+              <p className="text-sm text-slate-600 leading-relaxed">
+                Còn <span className="font-bold text-amber-600">{uncommentedCount} tiêu chí</span> chưa có nhận xét. Bạn có muốn lưu phiếu không?
+              </p>
+            </div>
 
-            <div className="flex items-center justify-end gap-2.5 pt-2">
+            <div className="shrink-0 flex items-center justify-end gap-2.5 px-6 py-3.5 bg-slate-50 border-t border-slate-100">
               <button
                 type="button"
                 onClick={() => setIsWarningModalOpen(false)}
@@ -1731,9 +1733,9 @@ export default function Discipline() {
       {/* Modal Xác nhận Xóa phiếu đánh giá Nền nếp */}
       {sessionToDelete && (
         <div className="fixed inset-0 z-[3000] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white rounded-[24px] shadow-2xl border border-slate-200 w-full max-w-md p-6 space-y-4 animate-in fade-in zoom-in-95 duration-200">
-            <div className="flex items-center gap-3 text-rose-600">
-              <div className="p-3 bg-rose-50 rounded-xl">
+          <div className="bg-white rounded-[24px] shadow-2xl border border-slate-200 w-full max-w-md max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+            <div className="shrink-0 flex items-center gap-3 text-rose-600 px-6 pt-5 pb-3 border-b border-slate-100">
+              <div className="p-3 bg-rose-50 rounded-xl shrink-0">
                 <Trash2 className="w-6 h-6" />
               </div>
               <div>
@@ -1746,38 +1748,40 @@ export default function Discipline() {
               </div>
             </div>
 
-            <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-2">
-              <div className="flex justify-between">
-                <span className="text-slate-500">CBGVNV:</span>
-                <span className="font-bold text-slate-800">
-                  {getTeacher(sessionToDelete.teacherId)?.name || 'Chưa xác định CBGVNV'}
-                </span>
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar px-6 py-4 space-y-4">
+              <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-2">
+                <div className="flex justify-between">
+                  <span className="text-slate-500">CBGVNV:</span>
+                  <span className="font-bold text-slate-800">
+                    {getTeacher(sessionToDelete.teacherId)?.name || 'Chưa xác định CBGVNV'}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Tổ chuyên môn:</span>
+                  <span className="font-medium text-slate-700">
+                    {getDepartmentName(sessionToDelete.teacherId, sessionToDelete.departmentId)}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Ngày đánh giá:</span>
+                  <span className="font-medium text-slate-700">
+                    {safeFormatLocale(sessionToDelete.date, 'toLocaleDateString', 'Chưa cập nhật')}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Số tiêu chí trong phiếu:</span>
+                  <span className="font-semibold text-blue-600">
+                    {sessionToDelete.evaluations.length} tiêu chí ({sessionToDelete.recordIds.length} bản ghi)
+                  </span>
+                </div>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Tổ chuyên môn:</span>
-                <span className="font-medium text-slate-700">
-                  {getDepartmentName(sessionToDelete.teacherId, sessionToDelete.departmentId)}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Ngày đánh giá:</span>
-                <span className="font-medium text-slate-700">
-                  {safeFormatLocale(sessionToDelete.date, 'toLocaleDateString', 'Chưa cập nhật')}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Số tiêu chí trong phiếu:</span>
-                <span className="font-semibold text-blue-600">
-                  {sessionToDelete.evaluations.length} tiêu chí ({sessionToDelete.recordIds.length} bản ghi)
-                </span>
-              </div>
+
+              <p className="text-xs text-rose-600 leading-relaxed bg-rose-50/70 p-3 rounded-lg border border-rose-200">
+                ⚠️ Thao tác này sẽ xóa vĩnh viễn toàn bộ nhận xét và kết quả đánh giá của phiếu này khỏi hệ thống cơ sở dữ liệu.
+              </p>
             </div>
 
-            <p className="text-xs text-rose-600 leading-relaxed bg-rose-50/70 p-3 rounded-lg border border-rose-200">
-              ⚠️ Thao tác này sẽ xóa vĩnh viễn toàn bộ nhận xét và kết quả đánh giá của phiếu này khỏi hệ thống cơ sở dữ liệu.
-            </p>
-
-            <div className="flex items-center justify-end gap-2.5 pt-2">
+            <div className="shrink-0 flex items-center justify-end gap-2.5 px-6 py-3.5 bg-slate-50 border-t border-slate-100">
               <button
                 type="button"
                 disabled={isDeleting}
@@ -1812,9 +1816,9 @@ export default function Discipline() {
       {/* Modal Xác nhận Xóa hàng loạt phiếu đánh giá Nền nếp */}
       {isBatchDeleteModalOpen && (
         <div className="fixed inset-0 z-[3000] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white rounded-[24px] shadow-2xl border border-slate-200 w-full max-w-md p-6 space-y-4 animate-in fade-in zoom-in-95 duration-200">
-            <div className="flex items-center gap-3 text-rose-600">
-              <div className="p-3 bg-rose-50 rounded-xl">
+          <div className="bg-white rounded-[24px] shadow-2xl border border-slate-200 w-full max-w-md max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+            <div className="shrink-0 flex items-center gap-3 text-rose-600 px-6 pt-5 pb-3 border-b border-slate-100">
+              <div className="p-3 bg-rose-50 rounded-xl shrink-0">
                 <Trash2 className="w-6 h-6" />
               </div>
               <div>
@@ -1827,15 +1831,17 @@ export default function Discipline() {
               </div>
             </div>
 
-            <p className="text-sm text-slate-700 leading-relaxed font-medium">
-              Bạn có chắc chắn muốn xóa vĩnh viễn <span className="font-bold text-rose-600">{selectedSessionKeys.length} phiếu đánh giá</span> đã chọn khỏi cơ sở dữ liệu?
-            </p>
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar px-6 py-4 space-y-4">
+              <p className="text-sm text-slate-700 leading-relaxed font-medium">
+                Bạn có chắc chắn muốn xóa vĩnh viễn <span className="font-bold text-rose-600">{selectedSessionKeys.length} phiếu đánh giá</span> đã chọn khỏi cơ sở dữ liệu?
+              </p>
 
-            <div className="p-3 bg-rose-50 rounded-xl border border-rose-200 text-xs text-rose-700">
-              ⚠️ Hành động này không thể hoàn tác. Các bản ghi nhận xét của các CBGVNV trong các phiếu này sẽ bị xóa toàn bộ.
+              <div className="p-3 bg-rose-50 rounded-xl border border-rose-200 text-xs text-rose-700">
+                ⚠️ Hành động này không thể hoàn tác. Các bản ghi nhận xét của các CBGVNV trong các phiếu này sẽ bị xóa toàn bộ.
+              </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2.5 pt-2">
+            <div className="shrink-0 flex items-center justify-end gap-2.5 px-6 py-3.5 bg-slate-50 border-t border-slate-100">
               <button
                 type="button"
                 disabled={isBatchDeleting}

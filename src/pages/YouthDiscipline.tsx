@@ -3544,9 +3544,9 @@ export default function YouthDisciplinePage() {
 
       {/* 5. MODAL GHI NHẬN / CHỈNH SỬA VI PHẠM */}
       {isViolationModalOpen && (editingViolation ? canEditDiscipline : canCreateDiscipline) && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
-          <div className="bg-white rounded-[28px] shadow-2xl border border-slate-200 w-full max-w-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150 my-6">
-            <div className="p-5 border-b border-slate-100 bg-gradient-to-r from-blue-700 via-indigo-700 to-blue-800 text-white flex items-center justify-between">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-[28px] shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+            <div className="shrink-0 p-5 border-b border-slate-100 bg-gradient-to-r from-blue-700 via-indigo-700 to-blue-800 text-white flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-2xl bg-white/20 flex items-center justify-center text-amber-300">
                   <ShieldAlert size={22} />
@@ -3569,7 +3569,7 @@ export default function YouthDisciplinePage() {
               </button>
             </div>
 
-            <div className="p-5 sm:p-6 space-y-4 max-h-[75vh] overflow-y-auto text-xs sm:text-sm">
+            <div className="p-5 sm:p-6 space-y-4 flex-1 min-h-0 overflow-y-auto custom-scrollbar text-xs sm:text-sm">
               {/* Row 1: Ngày, Thời gian/Tiết, Tuần */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
@@ -3894,7 +3894,7 @@ export default function YouthDisciplinePage() {
               </div>
             </div>
 
-            <div className="p-4 sm:p-5 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-3">
+            <div className="shrink-0 p-4 sm:p-5 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-3">
               <button
                 type="button"
                 onClick={() => setIsViolationModalOpen(false)}
@@ -3918,26 +3918,28 @@ export default function YouthDisciplinePage() {
 
       {/* 6. MODAL MỞ KHÓA TUẦN (UNLOCK WEEK MODAL) */}
       {isUnlockModalOpen && (canLockDiscipline || isAdmin) && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-[24px] shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden p-5 space-y-4 animate-in fade-in zoom-in-95">
-            <div className="flex items-center gap-2.5 text-rose-600">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-[24px] shadow-2xl border border-slate-200 w-full max-w-md max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95">
+            <div className="shrink-0 flex items-center gap-2.5 text-rose-600 px-5 py-4 border-b border-slate-100">
               <Unlock size={22} />
               <h3 className="font-extrabold text-slate-900 text-base">Mở Khóa Kết Quả Tuần {selectedWeek}</h3>
             </div>
 
-            <p className="text-xs text-slate-600">
-              Tuần {selectedWeek} hiện đang bị khóa. Để chỉnh sửa lại dữ liệu vi phạm hoặc điểm thi đua, vui lòng nhập lý do mở khóa:
-            </p>
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-5 space-y-4">
+              <p className="text-xs text-slate-600">
+                Tuần {selectedWeek} hiện đang bị khóa. Để chỉnh sửa lại dữ liệu vi phạm hoặc điểm thi đua, vui lòng nhập lý do mở khóa:
+              </p>
 
-            <textarea
-              rows={3}
-              value={unlockReason}
-              onChange={e => setUnlockReason(e.target.value)}
-              placeholder="Nhập lý do điều chỉnh hoặc phê duyệt mở khóa..."
-              className="w-full p-3 text-xs bg-slate-50 border border-slate-300 rounded-xl outline-none focus:border-blue-500"
-            />
+              <textarea
+                rows={3}
+                value={unlockReason}
+                onChange={e => setUnlockReason(e.target.value)}
+                placeholder="Nhập lý do điều chỉnh hoặc phê duyệt mở khóa..."
+                className="w-full p-3 text-xs bg-slate-50 border border-slate-300 rounded-xl outline-none focus:border-blue-500"
+              />
+            </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2">
+            <div className="shrink-0 flex items-center justify-end gap-2 px-5 py-3.5 bg-slate-50 border-t border-slate-100">
               <button
                 type="button"
                 onClick={() => setIsUnlockModalOpen(false)}
@@ -3959,10 +3961,10 @@ export default function YouthDisciplinePage() {
 
       {/* 7. MODAL XÁC NHẬN XÓA 1 BẢN GHI VI PHẠM */}
       {canDeleteViolations && isDeleteSingleViolationModalOpen && targetViolationToDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-[24px] shadow-2xl border border-slate-200 w-full max-w-md p-6 space-y-4 animate-in fade-in zoom-in-95">
-            <div className="flex items-center gap-3 text-rose-600">
-              <div className="w-12 h-12 rounded-2xl bg-rose-100 flex items-center justify-center text-rose-600">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-[24px] shadow-2xl border border-slate-200 w-full max-w-md max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95">
+            <div className="shrink-0 flex items-center gap-3 text-rose-600 px-6 pt-5 pb-3 border-b border-slate-100">
+              <div className="w-12 h-12 rounded-2xl bg-rose-100 flex items-center justify-center text-rose-600 shrink-0">
                 <Trash2 size={24} />
               </div>
               <div>
@@ -3971,36 +3973,38 @@ export default function YouthDisciplinePage() {
               </div>
             </div>
 
-            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
-              <div className="flex justify-between">
-                <span className="text-slate-500 font-bold">Lớp:</span>
-                <span className="font-black text-blue-900">{targetViolationToDelete.className}</span>
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar px-6 py-4 space-y-4">
+              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-slate-500 font-bold">Lớp:</span>
+                  <span className="font-black text-blue-900">{targetViolationToDelete.className}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500 font-bold">Học sinh / Tập thể:</span>
+                  <span className="font-bold text-slate-900">
+                    {targetViolationToDelete.studentName} {targetViolationToDelete.studentCode ? `(${targetViolationToDelete.studentCode})` : ''}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500 font-bold">Nội dung vi phạm:</span>
+                  <span className="font-bold text-rose-700">{targetViolationToDelete.criterionName}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500 font-bold">Điểm trừ:</span>
+                  <span className="font-black text-rose-600">-{targetViolationToDelete.minusPoints} điểm</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500 font-bold">Thời gian:</span>
+                  <span className="font-semibold text-slate-700">{targetViolationToDelete.violationDate} (Tuần {targetViolationToDelete.weekNumber})</span>
+                </div>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500 font-bold">Học sinh / Tập thể:</span>
-                <span className="font-bold text-slate-900">
-                  {targetViolationToDelete.studentName} {targetViolationToDelete.studentCode ? `(${targetViolationToDelete.studentCode})` : ''}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500 font-bold">Nội dung vi phạm:</span>
-                <span className="font-bold text-rose-700">{targetViolationToDelete.criterionName}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500 font-bold">Điểm trừ:</span>
-                <span className="font-black text-rose-600">-{targetViolationToDelete.minusPoints} điểm</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500 font-bold">Thời gian:</span>
-                <span className="font-semibold text-slate-700">{targetViolationToDelete.violationDate} (Tuần {targetViolationToDelete.weekNumber})</span>
+
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 font-medium">
+                💡 Sau khi xóa, số điểm <strong className="text-emerald-700">+{targetViolationToDelete.minusPoints}đ</strong> sẽ tự động được cộng trả lại vào tổng điểm thi đua của lớp <strong>{targetViolationToDelete.className}</strong>.
               </div>
             </div>
 
-            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 font-medium">
-              💡 Sau khi xóa, số điểm <strong className="text-emerald-700">+{targetViolationToDelete.minusPoints}đ</strong> sẽ tự động được cộng trả lại vào tổng điểm thi đua của lớp <strong>{targetViolationToDelete.className}</strong>.
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-2">
+            <div className="shrink-0 flex items-center justify-end gap-2 px-6 py-3.5 bg-slate-50 border-t border-slate-100">
               <button
                 type="button"
                 onClick={() => {
@@ -4026,10 +4030,10 @@ export default function YouthDisciplinePage() {
 
       {/* 8. MODAL XÁC NHẬN XÓA HÀNG LOẠT VI PHẠM ĐÃ CHỌN */}
       {canDeleteViolations && isBatchDeleteViolationsModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg p-6 space-y-4 animate-in fade-in zoom-in-95">
-            <div className="flex items-center gap-3 text-rose-600">
-              <div className="w-10 h-10 rounded-xl bg-rose-100 flex items-center justify-center">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95">
+            <div className="shrink-0 flex items-center gap-3 text-rose-600 px-6 pt-5 pb-3 border-b border-slate-100">
+              <div className="w-10 h-10 rounded-xl bg-rose-100 flex items-center justify-center shrink-0">
                 <Trash2 size={20} />
               </div>
               <div>
@@ -4038,16 +4042,18 @@ export default function YouthDisciplinePage() {
               </div>
             </div>
 
-            <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-900 space-y-1">
-              <p className="font-bold flex items-center gap-1">
-                <AlertTriangle size={15} /> Bạn có chắc chắn muốn xóa {selectedViolationIds.length} bản ghi vi phạm này?
-              </p>
-              <p className="text-slate-600">
-                Tất cả điểm trừ tương ứng sẽ được tự động hoàn trả lại cho các lớp trong bảng tổng hợp thi đua.
-              </p>
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar px-6 py-4">
+              <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-900 space-y-1">
+                <p className="font-bold flex items-center gap-1">
+                  <AlertTriangle size={15} /> Bạn có chắc chắn muốn xóa {selectedViolationIds.length} bản ghi vi phạm này?
+                </p>
+                <p className="text-slate-600">
+                  Tất cả điểm trừ tương ứng sẽ được tự động hoàn trả lại cho các lớp trong bảng tổng hợp thi đua.
+                </p>
+              </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2">
+            <div className="shrink-0 flex items-center justify-end gap-2 px-6 py-3.5 bg-slate-50 border-t border-slate-100">
               <button
                 type="button"
                 onClick={() => setIsBatchDeleteViolationsModalOpen(false)}
@@ -4070,10 +4076,10 @@ export default function YouthDisciplinePage() {
 
       {/* 8. MODAL XÓA TOÀN BỘ DANH SÁCH VI PHẠM THEO PHẠM VI */}
       {canDeleteViolations && isClearScopeViolationsModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg p-6 space-y-4 animate-in fade-in zoom-in-95">
-            <div className="flex items-center gap-3 text-rose-600">
-              <div className="w-10 h-10 rounded-xl bg-rose-100 flex items-center justify-center">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95">
+            <div className="shrink-0 flex items-center gap-3 text-rose-600 px-6 pt-5 pb-3 border-b border-slate-100">
+              <div className="w-10 h-10 rounded-xl bg-rose-100 flex items-center justify-center shrink-0">
                 <Trash2 size={20} />
               </div>
               <div>
@@ -4082,82 +4088,84 @@ export default function YouthDisciplinePage() {
               </div>
             </div>
 
-            <div className="space-y-2 text-xs">
-              <label className="font-bold text-slate-700 block">Chọn phạm vi xóa:</label>
-              <div className="space-y-2">
-                <label className="flex items-center gap-2 p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer">
-                  <input
-                    type="radio"
-                    name="clearViolationScope"
-                    value="filtered"
-                    checked={clearViolationScope === 'filtered'}
-                    onChange={() => setClearViolationScope('filtered')}
-                    className="text-rose-600"
-                  />
-                  <div>
-                    <span className="font-bold text-slate-900 block">Xóa toàn bộ danh sách đang hiển thị ({filteredViolations.length} bản ghi)</span>
-                    <span className="text-slate-500 text-[11px]">Xóa các vi phạm đang lọc trong bảng hiện tại</span>
-                  </div>
-                </label>
-
-                <label className="flex items-center gap-2 p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer">
-                  <input
-                    type="radio"
-                    name="clearViolationScope"
-                    value="week"
-                    checked={clearViolationScope === 'week'}
-                    onChange={() => setClearViolationScope('week')}
-                    className="text-rose-600"
-                  />
-                  <div>
-                    <span className="font-bold text-slate-900 block">Xóa toàn bộ vi phạm TUẦN {selectedWeek || 'đang chọn'}</span>
-                    <span className="text-slate-500 text-[11px]">
-                      {violations.filter(v => v.weekNumber === selectedWeek).length} bản ghi trong tuần
-                    </span>
-                  </div>
-                </label>
-
-                {selectedClassId !== 'All' && (
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar px-6 py-4 space-y-4">
+              <div className="space-y-2 text-xs">
+                <label className="font-bold text-slate-700 block">Chọn phạm vi xóa:</label>
+                <div className="space-y-2">
                   <label className="flex items-center gap-2 p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer">
                     <input
                       type="radio"
                       name="clearViolationScope"
-                      value="class"
-                      checked={clearViolationScope === 'class'}
-                      onChange={() => setClearViolationScope('class')}
+                      value="filtered"
+                      checked={clearViolationScope === 'filtered'}
+                      onChange={() => setClearViolationScope('filtered')}
                       className="text-rose-600"
                     />
                     <div>
-                      <span className="font-bold text-slate-900 block">Xóa toàn bộ vi phạm của LỚP đang chọn</span>
+                      <span className="font-bold text-slate-900 block">Xóa toàn bộ danh sách đang hiển thị ({filteredViolations.length} bản ghi)</span>
+                      <span className="text-slate-500 text-[11px]">Xóa các vi phạm đang lọc trong bảng hiện tại</span>
+                    </div>
+                  </label>
+
+                  <label className="flex items-center gap-2 p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="clearViolationScope"
+                      value="week"
+                      checked={clearViolationScope === 'week'}
+                      onChange={() => setClearViolationScope('week')}
+                      className="text-rose-600"
+                    />
+                    <div>
+                      <span className="font-bold text-slate-900 block">Xóa toàn bộ vi phạm TUẦN {selectedWeek || 'đang chọn'}</span>
                       <span className="text-slate-500 text-[11px]">
-                        {violations.filter(v => v.classId === selectedClassId).length} bản ghi của lớp
+                        {violations.filter(v => v.weekNumber === selectedWeek).length} bản ghi trong tuần
                       </span>
                     </div>
                   </label>
-                )}
 
-                <label className="flex items-center gap-2 p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer">
-                  <input
-                    type="radio"
-                    name="clearViolationScope"
-                    value="all"
-                    checked={clearViolationScope === 'all'}
-                    onChange={() => setClearViolationScope('all')}
-                    className="text-rose-600"
-                  />
-                  <div>
-                    <span className="font-bold text-slate-900 block">Xóa TẤT CẢ vi phạm toàn trường ({violations.length} bản ghi)</span>
-                    <span className="text-slate-500 text-[11px]">Khởi tạo lại toàn bộ dữ liệu vi phạm</span>
-                  </div>
-                </label>
+                  {selectedClassId !== 'All' && (
+                    <label className="flex items-center gap-2 p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer">
+                      <input
+                        type="radio"
+                        name="clearViolationScope"
+                        value="class"
+                        checked={clearViolationScope === 'class'}
+                        onChange={() => setClearViolationScope('class')}
+                        className="text-rose-600"
+                      />
+                      <div>
+                        <span className="font-bold text-slate-900 block">Xóa toàn bộ vi phạm của LỚP đang chọn</span>
+                        <span className="text-slate-500 text-[11px]">
+                          {violations.filter(v => v.classId === selectedClassId).length} bản ghi của lớp
+                        </span>
+                      </div>
+                    </label>
+                  )}
+
+                  <label className="flex items-center gap-2 p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="clearViolationScope"
+                      value="all"
+                      checked={clearViolationScope === 'all'}
+                      onChange={() => setClearViolationScope('all')}
+                      className="text-rose-600"
+                    />
+                    <div>
+                      <span className="font-bold text-slate-900 block">Xóa TẤT CẢ vi phạm toàn trường ({violations.length} bản ghi)</span>
+                      <span className="text-slate-500 text-[11px]">Khởi tạo lại toàn bộ dữ liệu vi phạm</span>
+                    </div>
+                  </label>
+                </div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 font-medium">
+                ⚠️ Lưu ý: Thao tác này sẽ xóa các bản ghi vi phạm và tự động hoàn lại điểm thi đua cho các lớp liên quan.
               </div>
             </div>
 
-            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 font-medium">
-              ⚠️ Lưu ý: Thao tác này sẽ xóa các bản ghi vi phạm và tự động hoàn lại điểm thi đua cho các lớp liên quan.
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-2">
+            <div className="shrink-0 flex items-center justify-end gap-2 px-6 py-3.5 bg-slate-50 border-t border-slate-100">
               <button
                 type="button"
                 onClick={() => setIsClearScopeViolationsModalOpen(false)}
@@ -4180,10 +4188,10 @@ export default function YouthDisciplinePage() {
 
       {/* 9. MODAL THÊM / CHỈNH SỬA TIÊU CHÍ VI PHẠM (CRITERION MODAL) */}
       {isCriterionModalOpen && canManageCriteria && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
           <div className="bg-white rounded-[24px] shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden animate-in fade-in zoom-in-95 flex flex-col max-h-[90vh]">
             {/* Modal Header */}
-            <div className="p-4 sm:p-5 bg-gradient-to-r from-blue-900 to-indigo-900 text-white flex items-center justify-between">
+            <div className="shrink-0 p-4 sm:p-5 bg-gradient-to-r from-blue-900 to-indigo-900 text-white flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-blue-500/20 border border-blue-400/30 flex items-center justify-center">
                   <Layers size={18} className="text-blue-300" />
@@ -4209,7 +4217,7 @@ export default function YouthDisciplinePage() {
             </div>
 
             {/* Modal Body */}
-            <div className="p-5 space-y-4 overflow-y-auto text-xs">
+            <div className="p-5 space-y-4 flex-1 min-h-0 overflow-y-auto custom-scrollbar text-xs">
               {/* Row 1: Mã & Tên tiêu chí */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
@@ -4349,7 +4357,7 @@ export default function YouthDisciplinePage() {
             </div>
 
             {/* Modal Footer */}
-            <div className="p-4 sm:p-5 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-3">
+            <div className="shrink-0 p-4 sm:p-5 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-3">
               <button
                 type="button"
                 onClick={handleCloseCriterionModal}
@@ -4372,10 +4380,10 @@ export default function YouthDisciplinePage() {
       )}
       {/* MODAL CẤU HÌNH MỨC XẾP LOẠI */}
       {isClassifModalOpen && (canLockDiscipline || isAdmin) && (
-        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in duration-150">
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-[1100] flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in duration-150">
             {/* Header */}
-            <div className="px-6 py-4 bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 flex items-center justify-between">
+            <div className="shrink-0 px-6 py-4 bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 flex items-center justify-between">
               <h3 className="font-black text-base flex items-center gap-2">
                 <Settings size={18} />
                 <span>{editingClassif ? 'SỬA MỨC XẾP LOẠI NỀ NẾP' : 'THÊM MỨC XẾP LOẠI NỀ NẾP MỚI'}</span>
@@ -4390,7 +4398,8 @@ export default function YouthDisciplinePage() {
             </div>
 
             {/* Form */}
-            <form onSubmit={handleSaveClassif} className="p-6 space-y-4 text-xs">
+            <form onSubmit={handleSaveClassif} className="flex flex-col flex-1 min-h-0 overflow-hidden text-xs">
+              <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-6 space-y-4">
               {classifError && (
                 <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl font-bold flex items-center gap-2">
                   <AlertCircle size={16} className="text-rose-600 flex-shrink-0" />
@@ -4499,8 +4508,10 @@ export default function YouthDisciplinePage() {
                 </div>
               </div>
 
+              </div>
+
               {/* Actions */}
-              <div className="flex items-center justify-end gap-2 pt-4 border-t border-slate-100">
+              <div className="shrink-0 flex items-center justify-end gap-2 px-6 py-4 bg-slate-50 border-t border-slate-100">
                 <button
                   type="button"
                   onClick={() => setIsClassifModalOpen(false)}
@@ -4521,9 +4532,9 @@ export default function YouthDisciplinePage() {
       )}
       {/* MODAL QUẢN LÝ CHỐT TUẦN */}
       {isWeekLockModalOpen && (canLockDiscipline || isAdmin) && (
-        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in duration-150">
-            <div className="px-6 py-4 bg-gradient-to-r from-emerald-600 to-teal-700 text-white flex items-center justify-between">
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-[1100] flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-lg w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in duration-150">
+            <div className="shrink-0 px-6 py-4 bg-gradient-to-r from-emerald-600 to-teal-700 text-white flex items-center justify-between">
               <h3 className="font-black text-base flex items-center gap-2">
                 <Lock size={18} />
                 <span>QUẢN LÝ CHỐT KẾT QUẢ THI ĐUA THEO TUẦN</span>
@@ -4537,7 +4548,7 @@ export default function YouthDisciplinePage() {
               </button>
             </div>
 
-            <div className="p-6 space-y-4 text-xs">
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-6 space-y-4 text-xs">
               <div>
                 <label className="font-extrabold text-slate-800 block mb-1">
                   Chọn tuần học cần thao tác ({selectedYear}):
@@ -4582,43 +4593,44 @@ export default function YouthDisciplinePage() {
                 </div>
               )}
 
-              {/* Actions */}
-              <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100">
+            </div>
+
+            {/* Actions */}
+            <div className="shrink-0 flex items-center justify-end gap-3 px-6 py-4 bg-slate-50 border-t border-slate-100 text-xs">
+              <button
+                type="button"
+                onClick={() => setIsWeekLockModalOpen(false)}
+                className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl transition-colors cursor-pointer"
+              >
+                Đóng
+              </button>
+
+              {allWeeklyLocks[targetLockWeekNumber]?.isLocked ? (
                 <button
                   type="button"
-                  onClick={() => setIsWeekLockModalOpen(false)}
-                  className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl transition-colors cursor-pointer"
+                  onClick={() => handleUnlockSpecificWeek(targetLockWeekNumber)}
+                  className="px-5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white font-black rounded-xl shadow-md transition-all cursor-pointer flex items-center gap-2"
                 >
-                  Đóng
+                  <Unlock size={16} />
+                  <span>Mở khóa Tuần {targetLockWeekNumber}</span>
                 </button>
-
-                {allWeeklyLocks[targetLockWeekNumber]?.isLocked ? (
-                  <button
-                    type="button"
-                    onClick={() => handleUnlockSpecificWeek(targetLockWeekNumber)}
-                    className="px-5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white font-black rounded-xl shadow-md transition-all cursor-pointer flex items-center gap-2"
-                  >
-                    <Unlock size={16} />
-                    <span>Mở khóa Tuần {targetLockWeekNumber}</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => handleLockSpecificWeek(targetLockWeekNumber)}
-                    className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black rounded-xl shadow-md transition-all cursor-pointer flex items-center gap-2"
-                  >
-                    <Lock size={16} />
-                    <span>Chốt kết quả Tuần {targetLockWeekNumber}</span>
-                  </button>
-                )}
-              </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => handleLockSpecificWeek(targetLockWeekNumber)}
+                  className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black rounded-xl shadow-md transition-all cursor-pointer flex items-center gap-2"
+                >
+                  <Lock size={16} />
+                  <span>Chốt kết quả Tuần {targetLockWeekNumber}</span>
+                </button>
+              )}
             </div>
           </div>
         </div>
       )}
       {/* MODAL 1: DANH SÁCH HỌC SINH VI PHẠM THEO LỚP */}
       {isClassStudentsModalOpen && selectedClassForStudentList && (
-        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-[1100] flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-4xl w-full shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in duration-150 max-h-[90vh] flex flex-col">
             {/* Header */}
             <div className="px-6 py-4 bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 flex items-center justify-between flex-shrink-0">
@@ -4641,7 +4653,7 @@ export default function YouthDisciplinePage() {
             </div>
 
             {/* Content Table */}
-            <div className="p-6 overflow-y-auto space-y-4 text-xs flex-1">
+            <div className="p-6 overflow-y-auto custom-scrollbar space-y-4 text-xs flex-1 min-h-0">
               {classStudentSummaries.length === 0 ? (
                 <div className="py-12 text-center text-slate-500 italic space-y-2">
                   <UserCheck size={36} className="mx-auto text-slate-300" />
@@ -4732,7 +4744,7 @@ export default function YouthDisciplinePage() {
 
       {/* MODAL: BẢNG ĐỐI SOÁT CHI TIẾT ĐIỂM TRỪ CỦA LỚP */}
       {isClassAuditModalOpen && selectedClassForAudit && (
-        <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs z-[1100] flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-5xl w-full shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in duration-150 max-h-[90vh] flex flex-col">
             {/* Header */}
             <div className="px-6 py-4 bg-gradient-to-r from-rose-700 to-red-800 text-white flex items-center justify-between flex-shrink-0">
@@ -4755,7 +4767,7 @@ export default function YouthDisciplinePage() {
             </div>
 
             {/* Content Table */}
-            <div className="p-6 overflow-y-auto space-y-4 text-xs flex-1">
+            <div className="p-6 overflow-y-auto custom-scrollbar space-y-4 text-xs flex-1 min-h-0">
               {classAuditViolations.length === 0 ? (
                 <div className="py-12 text-center text-slate-500 italic space-y-2">
                   <ShieldAlert size={36} className="mx-auto text-slate-300" />
@@ -4831,7 +4843,7 @@ export default function YouthDisciplinePage() {
 
       {/* MODAL 2: CHI TIẾT VI PHẠM HỌC SINH */}
       {isStudentDetailModalOpen && selectedStudentForViolationDetail && (
-        <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs z-[1200] flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-4xl w-full shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in duration-150 max-h-[90vh] flex flex-col">
             {/* Header */}
             <div className="px-6 py-4 bg-gradient-to-r from-blue-700 to-indigo-800 text-white flex items-center justify-between flex-shrink-0">
@@ -4854,7 +4866,7 @@ export default function YouthDisciplinePage() {
             </div>
 
             {/* Table */}
-            <div className="p-6 overflow-y-auto space-y-4 text-xs flex-1">
+            <div className="p-6 overflow-y-auto custom-scrollbar space-y-4 text-xs flex-1 min-h-0">
               <div className="overflow-x-auto rounded-2xl border border-slate-200 shadow-xs">
                 <table className="w-full border-collapse text-left text-xs">
                   <thead>

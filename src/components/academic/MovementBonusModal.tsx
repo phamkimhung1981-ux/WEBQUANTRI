@@ -329,10 +329,10 @@ export const MovementBonusModal: React.FC<MovementBonusModalProps> = ({
   const previewNewPoints = parseInt(pointsStr.replace(/[^0-9]/g, ''), 10) || 0;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 no-print">
-      <div className="bg-white rounded-[24px] max-w-4xl w-full shadow-2xl border border-slate-200 max-h-[92vh] flex flex-col overflow-hidden">
+    <div className="fixed inset-0 z-[1150] bg-slate-900/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 no-print">
+      <div className="bg-white rounded-[24px] max-w-4xl w-full shadow-2xl border border-slate-200 max-h-[90vh] flex flex-col overflow-hidden">
         {/* HEADER */}
-        <div className="p-5 sm:px-6 border-b border-slate-200 bg-gradient-to-r from-amber-50 via-white to-emerald-50/40 flex items-start justify-between gap-4">
+        <div className="shrink-0 p-5 sm:px-6 border-b border-slate-200 bg-gradient-to-r from-amber-50 via-white to-emerald-50/40 flex items-start justify-between gap-4">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-black bg-amber-100 text-amber-900 border border-amber-300">
@@ -388,7 +388,7 @@ export const MovementBonusModal: React.FC<MovementBonusModalProps> = ({
         </div>
 
         {/* SUB-TABS & ACTION BAR */}
-        <div className="px-5 sm:px-6 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+        <div className="shrink-0 px-5 sm:px-6 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             <button
               type="button"
@@ -429,7 +429,7 @@ export const MovementBonusModal: React.FC<MovementBonusModalProps> = ({
         </div>
 
         {/* BODY */}
-        <div className="p-5 sm:p-6 overflow-y-auto space-y-4 flex-1">
+        <div className="p-5 sm:p-6 overflow-y-auto custom-scrollbar space-y-4 flex-1 min-h-0">
           {/* Permission info for read-only users */}
           {!canManage && (
             <div className="p-3 rounded-xl bg-blue-50/80 border border-blue-200 text-xs text-blue-900 flex items-center gap-2">
@@ -895,7 +895,7 @@ export const MovementBonusModal: React.FC<MovementBonusModalProps> = ({
         </div>
 
         {/* FOOTER */}
-        <div className="px-5 sm:px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end">
+        <div className="shrink-0 px-5 sm:px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end">
           <button
             type="button"
             onClick={onClose}

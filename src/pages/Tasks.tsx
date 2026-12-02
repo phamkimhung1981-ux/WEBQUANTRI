@@ -1628,9 +1628,9 @@ export default function Tasks() {
 
       {/* CREATE / EDIT TASK MODAL (Yêu cầu 10) */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-[2000] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
-          <div className="bg-white rounded-[24px] shadow-2xl border border-slate-200 w-full max-w-2xl overflow-hidden my-6 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between p-5 border-b border-slate-100 bg-gradient-to-r from-blue-50/80 to-indigo-50/60">
+        <div className="fixed inset-0 z-[2000] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-[24px] shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between p-5 border-b border-slate-100 bg-gradient-to-r from-blue-50/80 to-indigo-50/60 shrink-0">
               <div>
                 <h3 className="text-base sm:text-lg font-bold text-slate-800">
                   {editingAssignment ? 'Chỉnh sửa công việc giao' : '+ Giao việc mới'}
@@ -1648,7 +1648,8 @@ export default function Tasks() {
               </button>
             </div>
 
-            <form onSubmit={handleSave} className="p-5 sm:p-6 space-y-4 max-h-[80vh] overflow-y-auto custom-scrollbar">
+            <form onSubmit={handleSave} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+              <div className="p-5 sm:p-6 space-y-4 flex-1 min-h-0 overflow-y-auto custom-scrollbar">
               {/* 1. NỘI DUNG CÔNG VIỆC */}
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1 uppercase tracking-wider">
@@ -1889,8 +1890,10 @@ export default function Tasks() {
                 </div>
               </div>
 
+              </div>
+
               {/* FOOTER */}
-              <div className="pt-3 border-t border-slate-100 flex justify-end gap-2.5">
+              <div className="px-5 sm:px-6 py-3.5 border-t border-slate-100 bg-slate-50/70 flex justify-end gap-2.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
@@ -1949,17 +1952,19 @@ export default function Tasks() {
       {/* MODAL XÁC NHẬN XÓA CÔNG VIỆC */}
       {deletingId && (
         <div className="fixed inset-0 z-[2500] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
-          <div className="bg-white rounded-[24px] shadow-2xl border border-slate-200 w-full max-w-sm p-6 text-center space-y-4">
-            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto">
-              <Trash2 size={24} />
+          <div className="bg-white rounded-[24px] shadow-2xl border border-slate-200 w-full max-w-sm max-h-[90vh] flex flex-col overflow-hidden text-center">
+            <div className="p-6 space-y-4 flex-1 min-h-0 overflow-y-auto custom-scrollbar">
+              <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto">
+                <Trash2 size={24} />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-800">Xóa công việc</h3>
+                <p className="text-xs text-slate-500 mt-1">
+                  Bạn có chắc chắn muốn xóa công việc này? Dữ liệu sẽ bị xóa vĩnh viễn.
+                </p>
+              </div>
             </div>
-            <div>
-              <h3 className="text-base font-bold text-slate-800">Xóa công việc</h3>
-              <p className="text-xs text-slate-500 mt-1">
-                Bạn có chắc chắn muốn xóa công việc này? Dữ liệu sẽ bị xóa vĩnh viễn.
-              </p>
-            </div>
-            <div className="flex gap-2 justify-end pt-2">
+            <div className="flex gap-2 justify-end px-6 py-4 border-t border-slate-100 bg-slate-50/70 shrink-0">
               <button
                 type="button"
                 onClick={() => setDeletingId(null)}

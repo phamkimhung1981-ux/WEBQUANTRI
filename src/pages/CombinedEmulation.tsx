@@ -2575,9 +2575,9 @@ export default function CombinedEmulation() {
       {/* MODAL 1: NHẬP / CHỈNH SỬA ĐIỂM THƯỞNG CUỐI THÁNG CHO 1 LỚP         */}
       {/* ================================================================== */}
       {editingRow && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-            <div className="px-5 py-4 bg-gradient-to-r from-[#123B78] to-[#1457D9] text-white flex items-center justify-between">
+        <div className="fixed inset-0 z-[1100] bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+            <div className="shrink-0 px-5 py-4 bg-gradient-to-r from-[#123B78] to-[#1457D9] text-white flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <Gift size={20} className="text-amber-300" />
                 <div>
@@ -2598,7 +2598,7 @@ export default function CombinedEmulation() {
               </button>
             </div>
 
-            <div className="p-5 space-y-4 max-h-[80vh] overflow-y-auto">
+            <div className="p-5 space-y-4 flex-1 min-h-0 overflow-y-auto custom-scrollbar">
               {/* Xem trước công thức tính điểm */}
               <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 grid grid-cols-4 gap-2 text-center">
                 <div>
@@ -2724,7 +2724,7 @@ export default function CombinedEmulation() {
               )}
             </div>
 
-            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2">
+            <div className="shrink-0 px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2">
               {editingRow.bonusPoints !== 0 ? (
                 <button
                   type="button"
@@ -2765,9 +2765,9 @@ export default function CombinedEmulation() {
       {/* MODAL 2: XEM CHI TIẾT ĐIỂM & LÝ DO THƯỞNG CỦA 1 LỚP                */}
       {/* ================================================================== */}
       {detailRow && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden">
-            <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between">
+        <div className="fixed inset-0 z-[1100] bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="shrink-0 px-5 py-4 bg-slate-900 text-white flex items-center justify-between">
               <div>
                 <h3 className="text-sm sm:text-base font-black uppercase">
                   Chi tiết kết quả thi đua – Lớp {detailRow.className}
@@ -2785,7 +2785,7 @@ export default function CombinedEmulation() {
               </button>
             </div>
 
-            <div className="p-5 space-y-4 text-xs sm:text-sm">
+            <div className="p-5 space-y-4 flex-1 min-h-0 overflow-y-auto custom-scrollbar text-xs sm:text-sm">
               <div className="grid grid-cols-2 gap-3">
                 <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-3">
                   <p className="text-[11px] font-bold text-emerald-700">1. Điểm nền nếp (Nguồn)</p>
@@ -2883,7 +2883,7 @@ export default function CombinedEmulation() {
               )}
             </div>
 
-            <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
+            <div className="shrink-0 px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
               {canEnterBonus && !isCurrentMonthLocked && (
                 <button
                   type="button"
@@ -2914,7 +2914,7 @@ export default function CombinedEmulation() {
       {/* MODAL 3: NHẬP ĐIỂM THƯỞNG HÀNG LOẠT CHO TẤT CẢ CÁC LỚP TRONG THÁNG */}
       {/* ================================================================== */}
       {showBatchModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
+        <div className="fixed inset-0 z-[1100] bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-5xl w-full max-h-[90vh] flex flex-col overflow-hidden">
             <div className="px-5 py-4 bg-gradient-to-r from-amber-500 to-orange-600 text-white flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2.5">
@@ -2937,7 +2937,7 @@ export default function CombinedEmulation() {
               </button>
             </div>
 
-            <div className="overflow-auto flex-1">
+            <div className="overflow-auto custom-scrollbar flex-1 min-h-0">
               <table className="w-full text-left border-collapse min-w-[820px] text-xs">
                 <thead className="sticky top-0 bg-slate-100 border-b border-slate-200 z-10">
                   <tr className="font-extrabold text-slate-600 uppercase">
@@ -3047,9 +3047,9 @@ export default function CombinedEmulation() {
       {/* MODAL 4: XÁC NHẬN KHÓA KẾT QUẢ THÁNG                               */}
       {/* ================================================================== */}
       {showLockConfirm && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full p-6 space-y-4">
-            <div className="flex items-start gap-3">
+        <div className="fixed inset-0 z-[1100] bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="shrink-0 flex items-start gap-3 px-6 pt-5 pb-3 border-b border-slate-100">
               <div className="w-11 h-11 rounded-xl bg-slate-100 text-slate-800 flex items-center justify-center shrink-0">
                 <Lock size={22} />
               </div>
@@ -3057,12 +3057,14 @@ export default function CombinedEmulation() {
                 <h3 className="text-base font-black text-slate-900">
                   Khóa kết quả thi đua Tháng {selectedMonth}?
                 </h3>
-                <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                  Sau khi khóa, toàn bộ điểm thưởng Tháng {selectedMonth} sẽ được chốt cố định. Các tài khoản thông thường sẽ không thể chỉnh sửa; <strong>chỉ tài khoản Quản trị hệ thống</strong> mới có quyền mở khóa lại.
-                </p>
               </div>
             </div>
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar px-6 py-4">
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Sau khi khóa, toàn bộ điểm thưởng Tháng {selectedMonth} sẽ được chốt cố định. Các tài khoản thông thường sẽ không thể chỉnh sửa; <strong>chỉ tài khoản Quản trị hệ thống</strong> mới có quyền mở khóa lại.
+              </p>
+            </div>
+            <div className="shrink-0 flex justify-end gap-2 px-6 py-3.5 bg-slate-50 border-t border-slate-100">
               <button
                 type="button"
                 onClick={() => setShowLockConfirm(false)}
@@ -3088,9 +3090,9 @@ export default function CombinedEmulation() {
       {/* MODAL 5: MỞ KHÓA THÁNG (CHỈ QUẢN TRỊ VIÊN)                         */}
       {/* ================================================================== */}
       {showUnlockModal && canUnlockMonth && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-rose-200 shadow-2xl max-w-md w-full p-6 space-y-4">
-            <div className="flex items-start gap-3">
+        <div className="fixed inset-0 z-[1100] bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-rose-200 shadow-2xl max-w-md w-full max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="shrink-0 flex items-start gap-3 px-6 pt-5 pb-3 border-b border-rose-100">
               <div className="w-11 h-11 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0 border border-rose-200">
                 <Unlock size={22} />
               </div>
@@ -3104,7 +3106,7 @@ export default function CombinedEmulation() {
               </div>
             </div>
 
-            <div>
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar px-6 py-4">
               <label className="block text-xs font-extrabold text-slate-700 mb-1.5">
                 Lý do mở khóa điều chỉnh <span className="text-rose-500">*</span>
               </label>
@@ -3117,7 +3119,7 @@ export default function CombinedEmulation() {
               />
             </div>
 
-            <div className="flex justify-end gap-2 pt-1">
+            <div className="shrink-0 flex justify-end gap-2 px-6 py-3.5 bg-slate-50 border-t border-slate-100">
               <button
                 type="button"
                 onClick={() => {
@@ -3146,9 +3148,9 @@ export default function CombinedEmulation() {
       {/* MODAL 6: CHI TIẾT 1 BẢN GHI ĐIỂM THƯỞNG TỪ MA TRẬN LỊCH SỬ         */}
       {/* ================================================================== */}
       {selectedHistoryBonus && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full p-5 space-y-3">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div className="fixed inset-0 z-[1100] bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="shrink-0 flex items-center justify-between border-b border-slate-100 px-5 py-4">
               <div>
                 <h3 className="text-sm font-black text-[#123B78] uppercase">
                   Điểm thưởng Lớp {selectedHistoryBonus.className} – Tháng {selectedHistoryBonus.monthNumber}
@@ -3164,7 +3166,7 @@ export default function CombinedEmulation() {
               </button>
             </div>
 
-            <div className="space-y-2 text-xs">
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-5 space-y-2 text-xs">
               <div className="flex items-center justify-between bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5">
                 <span className="font-bold text-amber-900">Điểm thưởng ghi nhận:</span>
                 <span className="text-lg font-black text-amber-800">
@@ -3192,7 +3194,7 @@ export default function CombinedEmulation() {
               </p>
             </div>
 
-            <div className="pt-2 flex justify-end">
+            <div className="shrink-0 px-5 py-3.5 bg-slate-50 border-t border-slate-100 flex justify-end">
               <button
                 type="button"
                 onClick={() => setSelectedHistoryBonus(null)}
@@ -3209,7 +3211,7 @@ export default function CombinedEmulation() {
       {/* MODAL 7: CHI TIẾT KẾT QUẢ THI ĐUA TUẦN CỦA 1 LỚP                   */}
       {/* ================================================================== */}
       {weeklyDetailRow && (
-        <div className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
+        <div className="fixed inset-0 z-[1100] bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
             <div className="px-5 py-4 bg-gradient-to-r from-[#123B78] to-[#1457D9] text-white flex items-center justify-between shrink-0">
               <div>
@@ -3232,7 +3234,7 @@ export default function CombinedEmulation() {
               </button>
             </div>
 
-            <div className="p-5 space-y-4 overflow-y-auto flex-1 text-xs sm:text-sm">
+            <div className="p-5 space-y-4 overflow-y-auto custom-scrollbar flex-1 min-h-0 text-xs sm:text-sm">
               {/* Tổng quan công thức 50/50 */}
               <div className="rounded-xl bg-blue-50/80 border border-blue-200 p-4 space-y-2">
                 <div className="grid grid-cols-3 gap-2 text-center">

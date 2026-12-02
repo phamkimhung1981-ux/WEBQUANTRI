@@ -1167,10 +1167,10 @@ export default function SchoolWorkSchedulePage() {
 
       {/* MODAL CHỈNH SỬA / THÊM CÔNG VIỆC ĐẦY ĐỦ CÁC TRƯỜNG */}
       {editingItem && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
-          <div className="bg-white rounded-[24px] shadow-2xl border border-slate-200 w-full max-w-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150 my-6">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-[24px] shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
             {/* Modal Header */}
-            <div className="p-5 border-b border-slate-100 bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 text-white flex items-center justify-between">
+            <div className="p-5 border-b border-slate-100 bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 text-white flex items-center justify-between shrink-0">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
                   <Edit2 size={20} className="text-white" />
@@ -1194,7 +1194,7 @@ export default function SchoolWorkSchedulePage() {
             </div>
 
             {/* Modal Body */}
-            <div className="p-5 sm:p-6 space-y-4 max-h-[75vh] overflow-y-auto">
+            <div className="p-5 sm:p-6 space-y-4 flex-1 min-h-0 overflow-y-auto custom-scrollbar">
               {/* Row 1: Ngày/Thứ + Tuần + Buổi Sáng/Chiều */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 {/* Ngày / Thứ */}
@@ -1390,7 +1390,7 @@ export default function SchoolWorkSchedulePage() {
             </div>
 
             {/* Modal Footer */}
-            <div className="p-4 sm:p-5 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-3">
+            <div className="p-4 sm:p-5 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-3 shrink-0">
               {editingItem.item ? (
                 <button
                   type="button"
@@ -1462,9 +1462,9 @@ export default function SchoolWorkSchedulePage() {
 
       {/* EDIT DUTY CLASS & WEEKLY NOTE MODAL */}
       {isEditDutyModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-5 border border-slate-200 animate-in fade-in zoom-in-95">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+        <div className="fixed inset-0 z-[1100] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full max-h-[90vh] flex flex-col overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95">
+            <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4 shrink-0">
               <h3 className="text-base font-extrabold text-slate-900 uppercase">
                 Chỉnh sửa Trực tuần & Lưu ý Tuần {selectedWeek}
               </h3>
@@ -1476,7 +1476,7 @@ export default function SchoolWorkSchedulePage() {
               </button>
             </div>
 
-            <div className="space-y-4">
+            <div className="p-6 space-y-4 flex-1 min-h-0 overflow-y-auto custom-scrollbar">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   Tuần công tác & Thời gian
@@ -1524,7 +1524,7 @@ export default function SchoolWorkSchedulePage() {
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-200">
+            <div className="flex items-center justify-end gap-3 px-6 py-4 border-t border-slate-200 bg-slate-50/70 shrink-0">
               <button
                 type="button"
                 onClick={() => setIsEditDutyModalOpen(false)}
@@ -1567,9 +1567,9 @@ export default function SchoolWorkSchedulePage() {
 
       {/* 1. MODAL XÁC NHẬN XÓA CÔNG VIỆC ĐƠN LẺ */}
       {taskToDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
-            <div className="flex items-center gap-3 text-rose-600">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
+          <div className="bg-white rounded-2xl max-w-md w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200">
+            <div className="flex items-center gap-3 text-rose-600 px-6 pt-6 pb-3 shrink-0">
               <div className="w-11 h-11 rounded-2xl bg-rose-100 flex items-center justify-center shrink-0 border border-rose-200">
                 <Trash2 size={22} className="text-rose-600" />
               </div>
@@ -1582,19 +1582,21 @@ export default function SchoolWorkSchedulePage() {
               </div>
             </div>
 
-            <div className="bg-rose-50/80 border border-rose-200 rounded-xl p-3.5 space-y-2 text-xs">
-              <p className="font-bold text-rose-950">
-                Thầy/cô có chắc chắn muốn xóa công việc này khỏi lịch công tác tuần {selectedWeek}?
-              </p>
-              <div className="bg-white p-3 rounded-xl border border-rose-200 font-bold text-slate-800 leading-relaxed max-h-36 overflow-y-auto whitespace-pre-wrap shadow-2xs">
-                • {taskToDelete.content}
+            <div className="px-6 py-2 flex-1 min-h-0 overflow-y-auto custom-scrollbar">
+              <div className="bg-rose-50/80 border border-rose-200 rounded-xl p-3.5 space-y-2 text-xs">
+                <p className="font-bold text-rose-950">
+                  Thầy/cô có chắc chắn muốn xóa công việc này khỏi lịch công tác tuần {selectedWeek}?
+                </p>
+                <div className="bg-white p-3 rounded-xl border border-rose-200 font-bold text-slate-800 leading-relaxed max-h-36 overflow-y-auto whitespace-pre-wrap shadow-2xs">
+                  • {taskToDelete.content}
+                </div>
+                <p className="text-[11px] text-rose-600 italic">
+                  * Thao tác sẽ xóa công việc và đồng bộ ngay vào cơ sở dữ liệu.
+                </p>
               </div>
-              <p className="text-[11px] text-rose-600 italic">
-                * Thao tác sẽ xóa công việc và đồng bộ ngay vào cơ sở dữ liệu.
-              </p>
             </div>
 
-            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
+            <div className="flex items-center justify-end gap-2.5 px-6 py-4 border-t border-slate-100 bg-slate-50/60 shrink-0">
               <button
                 type="button"
                 onClick={() => setTaskToDelete(null)}
@@ -1628,9 +1630,9 @@ export default function SchoolWorkSchedulePage() {
 
       {/* 2. MODAL XÁC NHẬN XÓA TẤT CẢ CÔNG VIỆC TRONG NGÀY */}
       {dayToClear && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
-            <div className="flex items-center gap-3 text-rose-600">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
+          <div className="bg-white rounded-2xl max-w-md w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200">
+            <div className="flex items-center gap-3 text-rose-600 px-6 pt-6 pb-3 shrink-0">
               <div className="w-11 h-11 rounded-2xl bg-rose-100 flex items-center justify-center shrink-0 border border-rose-200">
                 <Trash2 size={22} className="text-rose-600" />
               </div>
@@ -1640,16 +1642,18 @@ export default function SchoolWorkSchedulePage() {
               </div>
             </div>
 
-            <div className="bg-rose-50/80 border border-rose-200 rounded-xl p-3.5 space-y-2 text-xs text-rose-950">
-              <p className="font-bold">
-                Bạn có chắc chắn muốn xóa tất cả {dayToClear.totalTasks} công việc (cả sáng và chiều) của {dayToClear.dayLabel}?
-              </p>
-              <p className="text-[11px] text-rose-600 italic">
-                * Toàn bộ nội dung công việc của ngày này sẽ được dọn sạch.
-              </p>
+            <div className="px-6 py-2 flex-1 min-h-0 overflow-y-auto custom-scrollbar">
+              <div className="bg-rose-50/80 border border-rose-200 rounded-xl p-3.5 space-y-2 text-xs text-rose-950">
+                <p className="font-bold">
+                  Bạn có chắc chắn muốn xóa tất cả {dayToClear.totalTasks} công việc (cả sáng và chiều) của {dayToClear.dayLabel}?
+                </p>
+                <p className="text-[11px] text-rose-600 italic">
+                  * Toàn bộ nội dung công việc của ngày này sẽ được dọn sạch.
+                </p>
+              </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
+            <div className="flex items-center justify-end gap-2.5 px-6 py-4 border-t border-slate-100 bg-slate-50/60 shrink-0">
               <button
                 type="button"
                 onClick={() => setDayToClear(null)}
@@ -1683,9 +1687,9 @@ export default function SchoolWorkSchedulePage() {
 
       {/* 3. MODAL XÁC NHẬN LÀM TRỐNG TOÀN BỘ NỘI DUNG TUẦN */}
       {isClearWeekModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
-            <div className="flex items-center gap-3 text-rose-600">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
+          <div className="bg-white rounded-2xl max-w-md w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200">
+            <div className="flex items-center gap-3 text-rose-600 px-6 pt-6 pb-3 shrink-0">
               <div className="w-11 h-11 rounded-2xl bg-rose-100 flex items-center justify-center shrink-0 border border-rose-200">
                 <Trash2 size={22} className="text-rose-600" />
               </div>
@@ -1695,16 +1699,18 @@ export default function SchoolWorkSchedulePage() {
               </div>
             </div>
 
-            <div className="bg-rose-50/80 border border-rose-200 rounded-xl p-3.5 space-y-2 text-xs text-rose-950">
-              <p className="font-bold">
-                Thầy/cô có chắc chắn muốn xóa toàn bộ các công việc từ Thứ Hai đến Chủ Nhật của Tuần {selectedWeek} ({schedule?.department_name || 'TOÀN TRƯỜNG'}) không?
-              </p>
-              <p className="text-[11px] text-slate-600">
-                Thao tác này phù hợp khi Thầy/cô muốn làm mới toàn bộ lịch tuần hoặc chuẩn bị nhập lại lịch từ file Word mới.
-              </p>
+            <div className="px-6 py-2 flex-1 min-h-0 overflow-y-auto custom-scrollbar">
+              <div className="bg-rose-50/80 border border-rose-200 rounded-xl p-3.5 space-y-2 text-xs text-rose-950">
+                <p className="font-bold">
+                  Thầy/cô có chắc chắn muốn xóa toàn bộ các công việc từ Thứ Hai đến Chủ Nhật của Tuần {selectedWeek} ({schedule?.department_name || 'TOÀN TRƯỜNG'}) không?
+                </p>
+                <p className="text-[11px] text-slate-600">
+                  Thao tác này phù hợp khi Thầy/cô muốn làm mới toàn bộ lịch tuần hoặc chuẩn bị nhập lại lịch từ file Word mới.
+                </p>
+              </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
+            <div className="flex items-center justify-end gap-2.5 px-6 py-4 border-t border-slate-100 bg-slate-50/60 shrink-0">
               <button
                 type="button"
                 onClick={() => setIsClearWeekModalOpen(false)}

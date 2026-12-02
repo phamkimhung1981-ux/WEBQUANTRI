@@ -658,9 +658,9 @@ export default function FacilityDamagePage() {
 
       {/* In-App Confirmation Modal for Deleting Report */}
       {deleteConfirmTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
-            <div className="flex items-center gap-3 text-rose-600">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="shrink-0 px-6 pt-6 pb-3 flex items-center gap-3 text-rose-600">
               <div className="w-12 h-12 rounded-xl bg-rose-100 flex items-center justify-center shrink-0">
                 <Trash2 size={24} className="text-rose-600" />
               </div>
@@ -670,22 +670,24 @@ export default function FacilityDamagePage() {
               </div>
             </div>
 
-            <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs text-slate-700 space-y-1">
-              <div>
-                <span className="font-semibold text-slate-500">Thiết bị:</span>{" "}
-                <strong className="text-slate-900 capitalize">{deleteConfirmTarget.name}</strong>
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar px-6 py-2 space-y-4">
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs text-slate-700 space-y-1">
+                <div>
+                  <span className="font-semibold text-slate-500">Thiết bị:</span>{" "}
+                  <strong className="text-slate-900 capitalize">{deleteConfirmTarget.name}</strong>
+                </div>
+                <div>
+                  <span className="font-semibold text-slate-500">Trạng thái:</span>{" "}
+                  <span className="font-bold text-amber-700">{deleteConfirmTarget.status}</span>
+                </div>
               </div>
-              <div>
-                <span className="font-semibold text-slate-500">Trạng thái:</span>{" "}
-                <span className="font-bold text-amber-700">{deleteConfirmTarget.status}</span>
-              </div>
+
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Bạn có chắc chắn muốn xóa bản ghi báo hỏng cơ sở vật chất này khỏi hệ thống trường học không?
+              </p>
             </div>
 
-            <p className="text-xs text-slate-600 leading-relaxed">
-              Bạn có chắc chắn muốn xóa bản ghi báo hỏng cơ sở vật chất này khỏi hệ thống trường học không?
-            </p>
-
-            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
+            <div className="shrink-0 flex items-center justify-end gap-2.5 px-6 py-4 bg-slate-50 border-t border-slate-100">
               <button
                 type="button"
                 disabled={isDeleting}

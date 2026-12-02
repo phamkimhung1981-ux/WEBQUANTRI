@@ -64,11 +64,11 @@ export default function ResetConductModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto animate-fadeIn">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden border border-slate-200 my-8">
+    <div className="fixed inset-0 z-[1100] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-4 animate-fadeIn">
+      <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden border border-slate-200">
         
         {/* Header */}
-        <div className="bg-gradient-to-r from-rose-700 via-rose-800 to-slate-900 text-white p-5 flex items-center justify-between">
+        <div className="bg-gradient-to-r from-rose-700 via-rose-800 to-slate-900 text-white p-5 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center border border-white/20 text-rose-200 shrink-0">
               <Trash2 size={22} />
@@ -89,7 +89,7 @@ export default function ResetConductModal({
         </div>
 
         {/* Modal Body */}
-        <div className="p-6 space-y-4 text-xs">
+        <div className="p-6 space-y-4 text-xs flex-1 min-h-0 overflow-y-auto custom-scrollbar">
           
           {errorMsg && (
             <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 flex items-start gap-2">
@@ -171,27 +171,6 @@ export default function ResetConductModal({
                   🛡️ Danh sách học sinh, mã HS, lớp học và dữ liệu các tuần/tháng/lớp khác được bảo toàn tuyệt đối.
                 </p>
               </div>
-
-              {/* Action Buttons Step 1 */}
-              <div className="pt-2 flex items-center justify-end gap-3 border-t border-slate-200">
-                <button
-                  type="button"
-                  onClick={onClose}
-                  disabled={submitting}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl transition-colors cursor-pointer"
-                >
-                  HỦY
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setStep(2)}
-                  disabled={submitting}
-                  className="px-5 py-2 bg-rose-600 hover:bg-rose-700 active:bg-rose-800 text-white font-bold rounded-xl shadow-md transition-all flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Trash2 size={15} />
-                  <span>XÁC NHẬN XÓA</span>
-                </button>
-              </div>
             </div>
           ) : (
             /* STEP 2: Second confirmation guard (Requirement 12) */
@@ -208,39 +187,63 @@ export default function ResetConductModal({
                   ⚠️ Thao tác này sẽ xóa vĩnh viễn dữ liệu điểm rèn luyện đã phát sinh trong phạm vi trên và không thể hoàn tác. Bạn có chắc chắn muốn tiến hành xóa ngay bây giờ?
                 </p>
               </div>
-
-              {/* Action Buttons Step 2 */}
-              <div className="pt-2 flex items-center justify-end gap-3 border-t border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => setStep(1)}
-                  disabled={submitting}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl transition-colors cursor-pointer"
-                >
-                  HỦY
-                </button>
-                <button
-                  type="button"
-                  onClick={handleConfirmDelete}
-                  disabled={submitting}
-                  className="px-5 py-2 bg-rose-700 hover:bg-rose-800 active:bg-rose-900 disabled:opacity-50 text-white font-bold rounded-xl shadow-md transition-all flex items-center gap-1.5 cursor-pointer"
-                >
-                  {submitting ? (
-                    <>
-                      <RefreshCw size={15} className="animate-spin" />
-                      <span>Đang xóa dữ liệu...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Trash2 size={15} />
-                      <span>XÁC NHẬN XÓA</span>
-                    </>
-                  )}
-                </button>
-              </div>
             </div>
           )}
 
+        </div>
+
+        {/* Fixed Footer Actions */}
+        <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-3 text-xs shrink-0">
+          {step === 1 ? (
+            <>
+              <button
+                type="button"
+                onClick={onClose}
+                disabled={submitting}
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl transition-colors cursor-pointer"
+              >
+                HỦY
+              </button>
+              <button
+                type="button"
+                onClick={() => setStep(2)}
+                disabled={submitting}
+                className="px-5 py-2 bg-rose-600 hover:bg-rose-700 active:bg-rose-800 text-white font-bold rounded-xl shadow-md transition-all flex items-center gap-1.5 cursor-pointer"
+              >
+                <Trash2 size={15} />
+                <span>XÁC NHẬN XÓA</span>
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => setStep(1)}
+                disabled={submitting}
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl transition-colors cursor-pointer"
+              >
+                HỦY
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDelete}
+                disabled={submitting}
+                className="px-5 py-2 bg-rose-700 hover:bg-rose-800 active:bg-rose-900 disabled:opacity-50 text-white font-bold rounded-xl shadow-md transition-all flex items-center gap-1.5 cursor-pointer"
+              >
+                {submitting ? (
+                  <>
+                    <RefreshCw size={15} className="animate-spin" />
+                    <span>Đang xóa dữ liệu...</span>
+                  </>
+                ) : (
+                  <>
+                    <Trash2 size={15} />
+                    <span>XÁC NHẬN XÓA</span>
+                  </>
+                )}
+              </button>
+            </>
+          )}
         </div>
 
       </div>

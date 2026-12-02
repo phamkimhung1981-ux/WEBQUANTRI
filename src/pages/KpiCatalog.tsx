@@ -1809,9 +1809,9 @@ export default function KpiCatalog() {
 
       {/* MODAL 1: THÊM / CHỈNH SỬA TIÊU CHÍ KPI */}
       {isKpiModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
           <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-100 overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50 shrink-0">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center">
                   <Award className="w-5 h-5" />
@@ -1831,7 +1831,8 @@ export default function KpiCatalog() {
               </button>
             </div>
 
-            <form onSubmit={handleSaveKpi} className="p-6 space-y-4 overflow-y-auto flex-1">
+            <form onSubmit={handleSaveKpi} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+              <div className="p-6 space-y-4 overflow-y-auto flex-1 min-h-0 custom-scrollbar">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 {/* Code */}
                 <div>
@@ -2285,7 +2286,9 @@ export default function KpiCatalog() {
                 </div>
               </div>
 
-              <div className="pt-4 border-t border-slate-100 flex items-center justify-between gap-3">
+              </div>
+
+              <div className="px-6 py-4 border-t border-slate-100 flex items-center justify-between gap-3 bg-slate-50/50 shrink-0">
                 {editingKpi ? (
                   <button
                     type="button"
@@ -2347,10 +2350,10 @@ export default function KpiCatalog() {
 
       {/* MODAL 3: CHI TIẾT HỒ SƠ KPI CÁ NHÂN */}
       {selectedTeacherForDetail && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
           <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-100 overflow-hidden">
             {/* Header */}
-            <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
+            <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/70 shrink-0">
               <div className="flex items-center gap-4">
                 <Avatar src={selectedTeacherForDetail.avatar} name={selectedTeacherForDetail.name} size="lg" />
                 <div>
@@ -2371,7 +2374,7 @@ export default function KpiCatalog() {
             </div>
 
             {/* Content */}
-            <div className="p-6 space-y-6 overflow-y-auto flex-1">
+            <div className="p-6 space-y-6 overflow-y-auto flex-1 min-h-0 custom-scrollbar">
               {/* Aggregate Score summary */}
               {(() => {
                 const records = kpiRecords.filter(r => r.teacherId === selectedTeacherForDetail.id && r.status === 'confirmed');
@@ -2482,7 +2485,7 @@ export default function KpiCatalog() {
               </div>
             </div>
 
-            <div className="px-6 py-4 border-t border-slate-100 flex items-center justify-end bg-slate-50/50">
+            <div className="px-6 py-4 border-t border-slate-100 flex items-center justify-end bg-slate-50/50 shrink-0">
               <button
                 onClick={() => setSelectedTeacherForDetail(null)}
                 className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 transition-colors"
@@ -2496,10 +2499,10 @@ export default function KpiCatalog() {
 
       {/* MODAL 4: XÁC NHẬN XÓA TIÊU CHÍ KPI */}
       {kpiToDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
-          <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-100 overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
+          <div className="bg-white rounded-2xl max-w-md w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-100 overflow-hidden animate-in fade-in zoom-in-95 duration-200">
             {/* Modal Header */}
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-rose-50/50">
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-rose-50/50 shrink-0">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
                   <Trash2 className="w-5 h-5" />
@@ -2519,7 +2522,7 @@ export default function KpiCatalog() {
             </div>
 
             {/* Modal Content */}
-            <div className="p-6 space-y-4">
+            <div className="p-6 space-y-4 flex-1 min-h-0 overflow-y-auto custom-scrollbar">
               {/* Criterion Card */}
               <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200/80 space-y-1.5">
                 <div className="flex items-center gap-2">
@@ -2576,7 +2579,7 @@ export default function KpiCatalog() {
             </div>
 
             {/* Modal Actions */}
-            <div className="px-6 py-4 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-end gap-2.5 bg-slate-50/50">
+            <div className="px-6 py-4 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-end gap-2.5 bg-slate-50/50 shrink-0">
               <button
                 type="button"
                 onClick={handleDeactivateInstead}
@@ -2610,9 +2613,9 @@ export default function KpiCatalog() {
 
       {/* MODAL 5: XÁC NHẬN XÓA BẢN GHI KPI */}
       {recordToDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
-          <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-100 overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-rose-50/50">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
+          <div className="bg-white rounded-2xl max-w-md w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-100 overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-rose-50/50 shrink-0">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
                   <Trash2 className="w-5 h-5" />
@@ -2631,7 +2634,7 @@ export default function KpiCatalog() {
               </button>
             </div>
 
-            <div className="p-6 space-y-3">
+            <div className="p-6 space-y-3 flex-1 min-h-0 overflow-y-auto custom-scrollbar">
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/80 text-sm space-y-1">
                 <div className="font-bold text-slate-900">
                   {teachers.find(t => t.id === recordToDelete.teacherId)?.name || 'Giáo viên'}
@@ -2650,7 +2653,7 @@ export default function KpiCatalog() {
               </p>
             </div>
 
-            <div className="px-6 py-4 border-t border-slate-100 flex items-center justify-end gap-2.5 bg-slate-50/50">
+            <div className="px-6 py-4 border-t border-slate-100 flex items-center justify-end gap-2.5 bg-slate-50/50 shrink-0">
               <button
                 type="button"
                 onClick={() => setRecordToDelete(null)}
@@ -2674,9 +2677,9 @@ export default function KpiCatalog() {
       )}
       {/* KPI Data Check Results Modal */}
       {checkResult && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden p-6 space-y-4">
-            <div className="flex items-start gap-3">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="bg-white rounded-2xl max-w-md w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden">
+            <div className="flex items-start gap-3 px-6 pt-6 pb-3 shrink-0">
               <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
                 <CheckCircle className="w-5 h-5 text-emerald-600" />
               </div>
@@ -2690,7 +2693,7 @@ export default function KpiCatalog() {
               </div>
             </div>
 
-            <div className="space-y-2.5 py-2">
+            <div className="space-y-2.5 px-6 py-2 flex-1 min-h-0 overflow-y-auto custom-scrollbar">
               <div className="flex justify-between items-center text-xs p-2.5 bg-slate-50 rounded-lg border border-slate-100">
                 <span className="text-slate-600 font-medium">Tổng số Nhóm KPI (Cấp 1) đã quét:</span>
                 <span className="font-bold text-slate-900">{checkResult.checkedGroups}</span>
@@ -2713,7 +2716,7 @@ export default function KpiCatalog() {
               )}
             </div>
 
-            <div className="pt-2 flex items-center justify-end">
+            <div className="px-6 pt-3 pb-6 flex items-center justify-end shrink-0">
               <button
                 type="button"
                 onClick={() => setCheckResult(null)}

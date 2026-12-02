@@ -51,8 +51,8 @@ export default function TeacherEvaluationReportModal({ record, onClose }: Teache
   };
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
-      <div className="bg-white/95 backdrop-blur-2xl rounded-[24px] shadow-2xl border border-white/50 w-full max-w-2xl overflow-hidden my-8 flex flex-col max-h-[90vh]">
+    <div className="fixed inset-0 z-[1100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+      <div className="bg-white/95 backdrop-blur-2xl rounded-[24px] shadow-2xl border border-white/50 w-full max-w-2xl overflow-hidden flex flex-col max-h-[90vh]">
         <div className="flex items-center justify-between p-5 border-b border-slate-100 bg-indigo-50/50 shrink-0">
           <h2 className="text-xl font-bold text-slate-800">BÁO CÁO TỔNG HỢP</h2>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-700 p-1.5 rounded-full hover:bg-white transition-colors">
@@ -60,7 +60,7 @@ export default function TeacherEvaluationReportModal({ record, onClose }: Teache
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-8" ref={printRef}>
+        <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-8" ref={printRef}>
           <div className="text-center mb-6">
             <h1 className="text-2xl font-bold text-slate-900 mb-1">THÔNG TIN ĐÁNH GIÁ CBGVNV</h1>
             <p className="text-slate-500 italic">Ngày {safeFormatLocale(record.evaluatedAt, 'toLocaleDateString', 'Chưa cập nhật')}</p>

@@ -296,8 +296,8 @@ export default function BulkGoodAssessmentModal({
   const isAllSelected = students.length > 0 && selectedStudentIds.length === students.length;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/65 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-150 my-3 max-h-[94vh] flex flex-col">
+    <div className="fixed inset-0 z-[1100] flex items-center justify-center bg-slate-900/65 backdrop-blur-sm p-3 sm:p-4">
+      <div className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-150 max-h-[90vh] flex flex-col">
         
         {/* Header */}
         <div className="bg-gradient-to-r from-emerald-700 via-teal-700 to-emerald-800 p-4 sm:p-5 text-white flex items-center justify-between shrink-0 shadow-md">
@@ -358,7 +358,7 @@ export default function BulkGoodAssessmentModal({
         </div>
 
         {/* Main Body */}
-        <div className="overflow-y-auto flex-1 p-4 sm:p-6 space-y-6">
+        <div className="overflow-y-auto custom-scrollbar flex-1 min-h-0 p-4 sm:p-6 space-y-6">
           {errorMessage && (
             <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 text-xs rounded-xl font-bold flex items-center gap-2">
               <AlertTriangle size={16} className="text-rose-600 shrink-0" />
@@ -752,8 +752,8 @@ export default function BulkGoodAssessmentModal({
 
         {/* Override Confirmation Modal / Alert */}
         {showOverrideWarning && (
-          <div className="fixed inset-0 z-60 bg-slate-900/75 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl max-w-md w-full p-6 border border-slate-200 shadow-2xl animate-in fade-in zoom-in-95 duration-150 text-xs space-y-4">
+          <div className="fixed inset-0 z-[1200] bg-slate-900/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+            <div className="bg-white rounded-2xl max-w-md w-full max-h-[90vh] overflow-y-auto custom-scrollbar p-6 border border-slate-200 shadow-2xl animate-in fade-in zoom-in-95 duration-150 text-xs space-y-4">
               <div className="w-12 h-12 bg-amber-100 rounded-full flex items-center justify-center mx-auto text-amber-600">
                 <AlertTriangle size={24} />
               </div>

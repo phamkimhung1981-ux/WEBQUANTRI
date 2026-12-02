@@ -83,8 +83,8 @@ export default function SeriousViolationsReportModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto animate-fadeIn">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-5xl w-full overflow-hidden border border-slate-200 my-8 max-h-[90vh] flex flex-col">
+    <div className="fixed inset-0 z-[1100] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-4 animate-fadeIn">
+      <div className="bg-white rounded-2xl shadow-2xl max-w-5xl w-full overflow-hidden border border-slate-200 max-h-[90vh] flex flex-col">
         
         {/* Header */}
         <div className="bg-gradient-to-r from-rose-900 via-rose-800 to-slate-900 text-white p-5 flex items-center justify-between shrink-0">
@@ -161,7 +161,7 @@ export default function SeriousViolationsReportModal({
         </div>
 
         {/* Content Table */}
-        <div className="p-5 overflow-y-auto flex-1">
+        <div className="p-5 overflow-y-auto custom-scrollbar flex-1 min-h-0">
           <div className="border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
             <table className="w-full text-left text-xs">
               <thead className="bg-rose-50 text-rose-950 font-bold border-b border-rose-200">

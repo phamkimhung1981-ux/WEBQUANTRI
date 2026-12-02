@@ -712,9 +712,9 @@ export default function TeacherLeaveView({ activeTab }: { activeTab: 'requests' 
 
       {/* MODAL: ĐĂNG KÝ NGÀY NGHỈ (WITH EMPLOYEE SELECTOR) */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm">
           <div className="bg-white/95 backdrop-blur-2xl rounded-[24px] shadow-2xl border border-white/50 w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh]">
-            <div className="px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50">
+            <div className="shrink-0 px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50">
               <div>
                 <h3 className="text-lg font-bold text-slate-900">ĐĂNG KÝ NGÀY NGHỈ</h3>
                 <p className="text-xs text-slate-500 mt-0.5">
@@ -730,7 +730,8 @@ export default function TeacherLeaveView({ activeTab }: { activeTab: 'requests' 
               </button>
             </div>
 
-            <form onSubmit={handleSave} className="p-6 overflow-y-auto flex-1 space-y-5">
+            <form onSubmit={handleSave} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+              <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-6 space-y-5">
               {/* STEP 3 & 4: DEDICATED CBGVNV SELECTOR - SEPARATED FROM currentUser */}
               <EmployeeSelector
                 selectedEmployee={selectedEmployee}
@@ -858,7 +859,9 @@ export default function TeacherLeaveView({ activeTab }: { activeTab: 'requests' 
                 />
               </div>
 
-              <div className="pt-4 flex items-center justify-end gap-3 border-t border-slate-100">
+              </div>
+
+              <div className="shrink-0 px-6 py-4 flex items-center justify-end gap-3 border-t border-slate-100 bg-slate-50">
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
@@ -880,9 +883,9 @@ export default function TeacherLeaveView({ activeTab }: { activeTab: 'requests' 
 
       {/* DETAIL MODAL: XEM CHI TIẾT ĐƠN NGHỈ */}
       {viewingLeave && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-          <div className="bg-white/95 backdrop-blur-2xl rounded-[24px] shadow-2xl border border-white/50 w-full max-w-md overflow-hidden flex flex-col">
-            <div className="px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm">
+          <div className="bg-white/95 backdrop-blur-2xl rounded-[24px] shadow-2xl border border-white/50 w-full max-w-md max-h-[90vh] overflow-hidden flex flex-col">
+            <div className="shrink-0 px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50">
               <h3 className="text-base font-bold text-slate-900">CHI TIẾT ĐƠN ĐĂNG KÝ NGHỈ</h3>
               <button
                 type="button"
@@ -893,7 +896,7 @@ export default function TeacherLeaveView({ activeTab }: { activeTab: 'requests' 
               </button>
             </div>
 
-            <div className="p-6 space-y-4 text-sm">
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-6 space-y-4 text-sm">
               {/* Teacher Info */}
               {(() => {
                 const info = getTeacherInfo(viewingLeave.teacherId, viewingLeave);
@@ -962,7 +965,7 @@ export default function TeacherLeaveView({ activeTab }: { activeTab: 'requests' 
               </div>
             </div>
 
-            <div className="p-4 border-t border-slate-100 bg-slate-50 flex justify-end gap-2">
+            <div className="shrink-0 p-4 border-t border-slate-100 bg-slate-50 flex justify-end gap-2">
               {canManage && viewingLeave.status === 'Chờ duyệt' && (
                 <>
                   <button
@@ -1002,9 +1005,9 @@ export default function TeacherLeaveView({ activeTab }: { activeTab: 'requests' 
 
       {/* REJECTION REASON MODAL */}
       {rejectId && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-          <div className="bg-white/95 backdrop-blur-2xl rounded-[24px] shadow-2xl border border-white/50 w-full max-w-md overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-150">
-            <div className="px-6 py-4 border-b border-slate-100 bg-slate-50 flex justify-between items-center">
+        <div className="fixed inset-0 z-[1200] flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm">
+          <div className="bg-white/95 backdrop-blur-2xl rounded-[24px] shadow-2xl border border-white/50 w-full max-w-md max-h-[90vh] overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-150">
+            <div className="shrink-0 px-6 py-4 border-b border-slate-100 bg-slate-50 flex justify-between items-center">
               <h3 className="text-sm font-bold text-slate-900 uppercase">LÝ DO TỪ CHỐI ĐƠN NGHỈ</h3>
               <button 
                 type="button" 
@@ -1014,7 +1017,7 @@ export default function TeacherLeaveView({ activeTab }: { activeTab: 'requests' 
                 <X size={18} />
               </button>
             </div>
-            <div className="p-6 space-y-4">
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-6 space-y-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 uppercase mb-2">Vui lòng nhập lý do cụ thể:</label>
                 <textarea
@@ -1024,22 +1027,22 @@ export default function TeacherLeaveView({ activeTab }: { activeTab: 'requests' 
                   className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none min-h-[90px]"
                 />
               </div>
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => { setRejectId(null); setRejectReason(''); }}
-                  className="px-4 py-2 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-50 transition-colors"
-                >
-                  Hủy
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleReject(rejectId)}
-                  className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl text-xs transition-colors shadow-md shadow-rose-500/10"
-                >
-                  Từ chối đơn
-                </button>
-              </div>
+            </div>
+            <div className="shrink-0 px-6 py-4 border-t border-slate-100 bg-slate-50 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => { setRejectId(null); setRejectReason(''); }}
+                className="px-4 py-2 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-50 transition-colors"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                onClick={() => handleReject(rejectId)}
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl text-xs transition-colors shadow-md shadow-rose-500/10"
+              >
+                Từ chối đơn
+              </button>
             </div>
           </div>
         </div>
@@ -1047,9 +1050,9 @@ export default function TeacherLeaveView({ activeTab }: { activeTab: 'requests' 
 
       {/* INTERACTIVE CALENDAR ATTENDANCE EDIT MODAL */}
       {editingAttendanceDate && activeCalendarTeacher && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-          <div className="bg-white/95 backdrop-blur-2xl rounded-[24px] shadow-2xl border border-white/50 w-full max-w-md overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-150">
-            <div className="px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm">
+          <div className="bg-white/95 backdrop-blur-2xl rounded-[24px] shadow-2xl border border-white/50 w-full max-w-md max-h-[90vh] overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-150">
+            <div className="shrink-0 px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50">
               <div>
                 <h3 className="text-sm font-bold text-slate-900 uppercase">CẬP NHẬT CHẤM CÔNG</h3>
                 <p className="text-xs text-slate-500 mt-0.5">
@@ -1064,7 +1067,7 @@ export default function TeacherLeaveView({ activeTab }: { activeTab: 'requests' 
                 <X size={18} />
               </button>
             </div>
-            <div className="p-6 space-y-4">
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-6 space-y-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 uppercase mb-2">Chọn trạng thái ngày này</label>
                 <div className="grid grid-cols-2 gap-2">
@@ -1104,60 +1107,61 @@ export default function TeacherLeaveView({ activeTab }: { activeTab: 'requests' 
                 />
               </div>
 
-              <div className="pt-4 border-t border-slate-100 flex justify-between items-center">
-                {activeTeacherAttendance.find(a => a.date === format(editingAttendanceDate, 'yyyy-MM-dd')) ? (
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const existing = activeTeacherAttendance.find(a => a.date === format(editingAttendanceDate, 'yyyy-MM-dd'));
-                      if (existing) {
-                        await deleteAttendanceRecord(existing.id);
-                        showToast("Đã xóa dữ liệu chấm công ngày này.");
-                      }
-                      setEditingAttendanceDate(null);
-                    }}
-                    className="px-3 py-2 bg-rose-50 text-rose-600 hover:bg-rose-100 rounded-xl text-xs font-bold transition-colors"
-                  >
-                    Xóa chấm công
-                  </button>
-                ) : <div />}
+            </div>
 
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setEditingAttendanceDate(null)}
-                    className="px-4 py-2 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-50 transition-colors"
-                  >
-                    Hủy
-                  </button>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const dStr = format(editingAttendanceDate, 'yyyy-MM-dd');
-                      const existing = activeTeacherAttendance.find(a => a.date === dStr);
-                      if (existing) {
-                        await updateAttendanceRecord(existing.id, {
-                          status: editingAttendanceStatus as any,
-                          note: editingAttendanceNote
-                        });
-                        showToast("Cập nhật chấm công thành công.");
-                      } else {
-                        await addAttendanceRecord({
-                          teacherId: activeCalendarTeacherId,
-                          departmentId: activeCalendarTeacher.departmentId || '',
-                          date: dStr,
-                          status: editingAttendanceStatus as any,
-                          note: editingAttendanceNote
-                        });
-                        showToast("Ghi nhận chấm công thành công.");
-                      }
-                      setEditingAttendanceDate(null);
-                    }}
-                    className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs transition-colors shadow-md shadow-blue-500/10"
-                  >
-                    Lưu thay đổi
-                  </button>
-                </div>
+            <div className="shrink-0 px-6 py-4 border-t border-slate-100 bg-slate-50 flex justify-between items-center">
+              {activeTeacherAttendance.find(a => a.date === format(editingAttendanceDate, 'yyyy-MM-dd')) ? (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const existing = activeTeacherAttendance.find(a => a.date === format(editingAttendanceDate, 'yyyy-MM-dd'));
+                    if (existing) {
+                      await deleteAttendanceRecord(existing.id);
+                      showToast("Đã xóa dữ liệu chấm công ngày này.");
+                    }
+                    setEditingAttendanceDate(null);
+                  }}
+                  className="px-3 py-2 bg-rose-50 text-rose-600 hover:bg-rose-100 rounded-xl text-xs font-bold transition-colors"
+                >
+                  Xóa chấm công
+                </button>
+              ) : <div />}
+
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingAttendanceDate(null)}
+                  className="px-4 py-2 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-50 transition-colors"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const dStr = format(editingAttendanceDate, 'yyyy-MM-dd');
+                    const existing = activeTeacherAttendance.find(a => a.date === dStr);
+                    if (existing) {
+                      await updateAttendanceRecord(existing.id, {
+                        status: editingAttendanceStatus as any,
+                        note: editingAttendanceNote
+                      });
+                      showToast("Cập nhật chấm công thành công.");
+                    } else {
+                      await addAttendanceRecord({
+                        teacherId: activeCalendarTeacherId,
+                        departmentId: activeCalendarTeacher.departmentId || '',
+                        date: dStr,
+                        status: editingAttendanceStatus as any,
+                        note: editingAttendanceNote
+                      });
+                      showToast("Ghi nhận chấm công thành công.");
+                    }
+                    setEditingAttendanceDate(null);
+                  }}
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs transition-colors shadow-md shadow-blue-500/10"
+                >
+                  Lưu thay đổi
+                </button>
               </div>
             </div>
           </div>

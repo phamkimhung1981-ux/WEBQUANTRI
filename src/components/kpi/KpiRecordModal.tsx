@@ -518,11 +518,11 @@ export default function KpiRecordModal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
-      <div className="relative w-full max-w-2xl bg-white/95 backdrop-blur-2xl rounded-[24px] shadow-2xl border border-white/50 border border-slate-100 overflow-hidden my-6 animate-in fade-in zoom-in duration-200">
+    <div className="fixed inset-0 z-[1100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+      <div className="relative w-full max-w-2xl max-h-[90vh] flex flex-col bg-white/95 backdrop-blur-2xl rounded-[24px] shadow-2xl border border-white/50 border border-slate-100 overflow-hidden animate-in fade-in zoom-in duration-200">
         
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 bg-gradient-to-r from-blue-600 to-indigo-600 text-white">
+        <div className="flex items-center justify-between px-6 py-4 bg-gradient-to-r from-blue-600 to-indigo-600 text-white shrink-0">
           <div className="flex items-center gap-3">
             <div className="p-2 bg-white/10 rounded-xl backdrop-blur-md">
               <Award className="w-5 h-5 text-white" />
@@ -545,7 +545,8 @@ export default function KpiRecordModal({
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-4 max-h-[80vh] overflow-y-auto">
+        <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+          <div className="p-6 space-y-4 flex-1 min-h-0 overflow-y-auto custom-scrollbar">
           {errorMsg && (
             <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 flex items-center gap-2">
               <AlertCircle className="w-4 h-4 flex-shrink-0" />
@@ -1158,36 +1159,41 @@ export default function KpiRecordModal({
             </div>
           )}
 
-          {/* Footer Info: Recorded By */}
-          <div className="text-[11px] text-slate-400 flex items-center justify-between pt-2 border-t border-slate-100">
-            <span>Người ghi nhận: <strong className="text-slate-700">{user?.name || 'Ban Giám Hiệu'}</strong></span>
-            <span>Quyền hạn: <strong className="text-blue-600">{user?.role || 'BGH'}</strong></span>
           </div>
 
-          {/* Actions */}
-          <div className="flex items-center justify-end gap-3 pt-3">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={isSubmitting}
-              className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition-colors"
-            >
-              Hủy
-            </button>
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="px-5 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-md shadow-blue-500/20 transition-all flex items-center gap-2 disabled:opacity-50"
-            >
-              {isSubmitting ? (
-                <span>Đang lưu...</span>
-              ) : (
-                <>
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>{editingRecord ? 'Cập nhật ghi nhận' : 'Lưu ghi nhận KPI'}</span>
-                </>
-              )}
-            </button>
+          {/* Pinned Footer */}
+          <div className="px-6 py-3.5 border-t border-slate-100 bg-slate-50/70 shrink-0 space-y-2.5">
+            {/* Footer Info: Recorded By */}
+            <div className="text-[11px] text-slate-400 flex items-center justify-between">
+              <span>Người ghi nhận: <strong className="text-slate-700">{user?.name || 'Ban Giám Hiệu'}</strong></span>
+              <span>Quyền hạn: <strong className="text-blue-600">{user?.role || 'BGH'}</strong></span>
+            </div>
+
+            {/* Actions */}
+            <div className="flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={onClose}
+                disabled={isSubmitting}
+                className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition-colors"
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className="px-5 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-md shadow-blue-500/20 transition-all flex items-center gap-2 disabled:opacity-50"
+              >
+                {isSubmitting ? (
+                  <span>Đang lưu...</span>
+                ) : (
+                  <>
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>{editingRecord ? 'Cập nhật ghi nhận' : 'Lưu ghi nhận KPI'}</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </form>
       </div>

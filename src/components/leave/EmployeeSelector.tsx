@@ -189,9 +189,9 @@ export default function EmployeeSelector({
 
       {/* Modal / Dialog to search and pick CBGVNV */}
       {isOpen && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-          <div className="bg-white/95 backdrop-blur-2xl rounded-[24px] shadow-2xl border border-white/50 w-full max-w-xl overflow-hidden flex flex-col max-h-[85vh]">
-            <div className="px-5 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50">
+        <div className="fixed inset-0 z-[1200] flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm">
+          <div className="bg-white/95 backdrop-blur-2xl rounded-[24px] shadow-2xl border border-white/50 w-full max-w-xl overflow-hidden flex flex-col max-h-[90vh]">
+            <div className="shrink-0 px-5 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50">
               <div>
                 <h3 className="text-lg font-bold text-slate-900">
                   CHỌN CBGVNV NGHỈ
@@ -210,7 +210,7 @@ export default function EmployeeSelector({
             </div>
 
             {/* Search Controls */}
-            <div className="p-4 border-b border-slate-100 space-y-3 bg-white">
+            <div className="shrink-0 p-4 border-b border-slate-100 space-y-3 bg-white">
               <div className="relative">
                 <Search
                   size={18}
@@ -274,7 +274,7 @@ export default function EmployeeSelector({
             </div>
 
             {/* List of Teachers */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-2">
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-4 space-y-2">
               {filteredTeachers.length === 0 ? (
                 <div className="py-12 text-center text-slate-400">
                   <User size={36} className="mx-auto mb-2 opacity-40" />
@@ -354,7 +354,7 @@ export default function EmployeeSelector({
             </div>
 
             {/* Footer */}
-            <div className="p-3 border-t border-slate-100 bg-slate-50 flex items-center justify-between text-xs text-slate-500">
+            <div className="shrink-0 p-3 border-t border-slate-100 bg-slate-50 flex items-center justify-between text-xs text-slate-500">
               <span>Hiển thị {filteredTeachers.length} / {validTeachers.length} CBGVNV</span>
               <button
                 type="button"

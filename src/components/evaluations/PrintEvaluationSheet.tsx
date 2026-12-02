@@ -173,8 +173,8 @@ export default function PrintEvaluationSheet({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/70 backdrop-blur-sm overflow-y-auto print:p-0 print:bg-white print:static">
-      <div className="bg-white/95 backdrop-blur-2xl rounded-[24px] shadow-2xl border border-white/50 w-full max-w-5xl overflow-hidden flex flex-col max-h-[96vh] print:max-h-none print:shadow-none print:rounded-none print:w-full">
+    <div className="fixed inset-0 z-[1100] flex items-center justify-center p-2 sm:p-4 bg-slate-900/70 backdrop-blur-sm print:p-0 print:bg-white print:static print:block">
+      <div className="bg-white/95 backdrop-blur-2xl rounded-[24px] shadow-2xl border border-white/50 w-full max-w-5xl overflow-hidden flex flex-col max-h-[90vh] print:max-h-none print:shadow-none print:rounded-none print:w-full print:block">
         {/* Header Action Bar (Hidden when printing) */}
         <div className="px-6 py-3.5 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-3 print:hidden shrink-0">
           <div className="flex items-center gap-2.5">
@@ -239,7 +239,7 @@ export default function PrintEvaluationSheet({
         </div>
 
         {/* Printable Document Content */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-8 bg-slate-100/60 print:bg-white print:p-0 print:overflow-visible">
+        <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-4 sm:p-8 bg-slate-100/60 print:bg-white print:p-0 print:overflow-visible">
           <div ref={printContainerRef} className="max-w-[840px] mx-auto space-y-10 print:space-y-0 print:max-w-none">
             {printList.map(({ rec, t, ev, deptName }, idx) => {
               const formattedDate = rec.date ? new Date(rec.date) : new Date();

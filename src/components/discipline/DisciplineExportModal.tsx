@@ -85,11 +85,11 @@ export default function DisciplineExportModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+    <div className="fixed inset-0 z-[1100] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
+      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
         
         {/* Modal Header */}
-        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/80">
+        <div className="shrink-0 px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/80">
           <div className="flex items-center gap-2.5">
             <div className="p-2 bg-blue-100 rounded-xl text-blue-700">
               <Download className="w-5 h-5" />
@@ -109,7 +109,7 @@ export default function DisciplineExportModal({
         </div>
 
         {/* Modal Content */}
-        <div className="p-6 space-y-5 text-sm">
+        <div className="flex-1 min-h-0 p-6 overflow-y-auto custom-scrollbar space-y-5 text-sm">
 
           {/* Alert thông báo xuất thành công */}
           {exportSuccessMsg && (
@@ -301,7 +301,7 @@ export default function DisciplineExportModal({
         </div>
 
         {/* Modal Footer */}
-        <div className="px-6 py-4 border-t border-slate-100 flex items-center justify-end gap-3 bg-slate-50">
+        <div className="shrink-0 px-6 py-4 border-t border-slate-100 flex items-center justify-end gap-3 bg-slate-50">
           <button
             type="button"
             onClick={onClose}

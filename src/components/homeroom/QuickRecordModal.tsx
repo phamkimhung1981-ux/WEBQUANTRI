@@ -261,11 +261,11 @@ export default function QuickRecordModal({
   const isPositiveMode = recordMode === 'TICH_CUC';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-200 my-6">
+    <div className="fixed inset-0 z-[1100] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-3 sm:p-4">
+      <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-200">
         
         {/* Header with Mode-based gradient */}
-        <div className={`text-white p-5 flex items-center justify-between transition-colors ${
+        <div className={`text-white p-5 flex items-center justify-between transition-colors shrink-0 ${
           isPositiveMode
             ? 'bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700'
             : 'bg-gradient-to-r from-amber-600 via-orange-600 to-rose-600'
@@ -299,7 +299,7 @@ export default function QuickRecordModal({
         </div>
 
         {/* 1. THÊM 2 LOẠI GHI NHẬN Ở ĐẦU FORM */}
-        <div className="p-5 pb-0">
+        <div className="p-5 pb-3 shrink-0">
           <div className="flex p-1.5 bg-slate-100 rounded-2xl gap-2 border border-slate-200 shadow-inner">
             <button
               type="button"
@@ -334,7 +334,7 @@ export default function QuickRecordModal({
           </div>
         </div>
 
-        <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
+        <div className="px-5 pb-5 pt-2 space-y-4 flex-1 min-h-0 overflow-y-auto custom-scrollbar">
           {errorMsg && (
             <div className="bg-rose-50 border border-rose-200 text-rose-700 text-xs p-3 rounded-xl flex items-center gap-2 font-medium">
               <AlertCircle size={16} className="shrink-0" />
@@ -678,37 +678,38 @@ export default function QuickRecordModal({
             </div>
           )}
 
-          {/* Actions */}
-          <div className="pt-3 flex items-center justify-end gap-3 border-t border-slate-200">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-colors cursor-pointer"
-            >
-              Hủy
-            </button>
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={submitting}
-              className={`px-5 py-2.5 text-white text-xs font-bold rounded-xl shadow-md transition-all flex items-center gap-2 cursor-pointer ${
-                isPositiveMode
-                  ? 'bg-emerald-600 hover:bg-emerald-700 active:scale-95'
-                  : 'bg-amber-600 hover:bg-amber-700 active:scale-95'
-              }`}
-            >
-              {isPositiveMode ? (
-                <CheckCircle2 size={16} className="text-white" />
-              ) : (
-                <Zap size={16} className="fill-white" />
-              )}
-              {submitting
-                ? 'Đang lưu...'
-                : isPositiveMode
-                  ? `✅ Xác nhận ghi nhận (${selectedStudentIds.length} học sinh)`
-                  : `Xác nhận ghi nhận (${selectedStudentIds.length} học sinh)`}
-            </button>
-          </div>
+        </div>
+
+        {/* Actions */}
+        <div className="px-5 py-4 bg-slate-50 flex items-center justify-end gap-3 border-t border-slate-200 shrink-0">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+          >
+            Hủy
+          </button>
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={submitting}
+            className={`px-5 py-2.5 text-white text-xs font-bold rounded-xl shadow-md transition-all flex items-center gap-2 cursor-pointer ${
+              isPositiveMode
+                ? 'bg-emerald-600 hover:bg-emerald-700 active:scale-95'
+                : 'bg-amber-600 hover:bg-amber-700 active:scale-95'
+            }`}
+          >
+            {isPositiveMode ? (
+              <CheckCircle2 size={16} className="text-white" />
+            ) : (
+              <Zap size={16} className="fill-white" />
+            )}
+            {submitting
+              ? 'Đang lưu...'
+              : isPositiveMode
+                ? `✅ Xác nhận ghi nhận (${selectedStudentIds.length} học sinh)`
+                : `Xác nhận ghi nhận (${selectedStudentIds.length} học sinh)`}
+          </button>
         </div>
       </div>
     </div>

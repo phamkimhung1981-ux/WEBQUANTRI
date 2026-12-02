@@ -118,11 +118,11 @@ export default function CriteriaManagerModal({ isOpen, onClose }: CriteriaManage
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
+    <div className="fixed inset-0 z-[1150] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
       <div className="bg-white/95 backdrop-blur-2xl rounded-[24px] shadow-2xl border border-white/50 w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
         
         {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+        <div className="shrink-0 px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
           <div>
             <h3 className="text-lg font-bold text-slate-900">Quản lý tiêu chí đánh giá</h3>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -138,7 +138,7 @@ export default function CriteriaManagerModal({ isOpen, onClose }: CriteriaManage
         </div>
 
         {/* Body */}
-        <div className="p-6 overflow-y-auto space-y-6">
+        <div className="flex-1 min-h-0 p-6 overflow-y-auto custom-scrollbar space-y-6">
           
           {/* Action Header */}
           <div className="flex items-center justify-between">
@@ -371,7 +371,7 @@ export default function CriteriaManagerModal({ isOpen, onClose }: CriteriaManage
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-4 border-t border-slate-100 flex items-center justify-end bg-slate-50">
+        <div className="shrink-0 px-6 py-4 border-t border-slate-100 flex items-center justify-end bg-slate-50">
           <button
             type="button"
             onClick={onClose}
@@ -383,9 +383,9 @@ export default function CriteriaManagerModal({ isOpen, onClose }: CriteriaManage
 
         {/* Modal xác nhận xóa */}
         {criterionToDelete && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
-            <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-slate-100 space-y-4">
-              <div className="flex items-center gap-3 text-rose-600">
+          <div className="fixed inset-0 z-[1200] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fadeIn">
+            <div className="bg-white rounded-2xl max-w-sm w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl border border-slate-100">
+              <div className="shrink-0 flex items-center gap-3 text-rose-600 px-6 pt-5 pb-3 border-b border-slate-100">
                 <div className="w-10 h-10 rounded-xl bg-rose-100 flex items-center justify-center shrink-0">
                   <Trash2 className="w-5 h-5" />
                 </div>
@@ -394,10 +394,12 @@ export default function CriteriaManagerModal({ isOpen, onClose }: CriteriaManage
                   <p className="text-xs text-slate-500">Hành động này không thể hoàn tác</p>
                 </div>
               </div>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                Bạn có chắc chắn muốn xóa tiêu chí <strong>"{criterionToDelete.name}"</strong> không?
-              </p>
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar px-6 py-4">
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Bạn có chắc chắn muốn xóa tiêu chí <strong>"{criterionToDelete.name}"</strong> không?
+                </p>
+              </div>
+              <div className="shrink-0 flex items-center justify-end gap-2 px-6 py-3.5 bg-slate-50 border-t border-slate-100">
                 <button
                   type="button"
                   onClick={() => setCriterionToDelete(null)}

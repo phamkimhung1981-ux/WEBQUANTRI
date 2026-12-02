@@ -60,7 +60,7 @@ html, body {
   top: 0;
   bottom: 0;
   height: 100vh;
-  z-index: 1000;
+  z-index: 48;
 }
 
 .main-content {
@@ -78,7 +78,7 @@ html, body {
 .main-header {
   position: sticky;
   top: 0;
-  z-index: 200;
+  z-index: 45;
   width: 100%;
 }
 
@@ -109,7 +109,7 @@ html, body {
   right: 0;
   bottom: 0;
   width: auto;
-  z-index: 300;
+  z-index: 44;
 }
 
 @media (max-width: 1023px) {

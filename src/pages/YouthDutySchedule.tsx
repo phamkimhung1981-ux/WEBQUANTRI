@@ -850,9 +850,9 @@ export default function YouthDutySchedulePage() {
 
       {/* 4.1 CREATE / EDIT DUTY SCHEDULE MODAL */}
       {isScheduleModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
-          <div className="bg-white rounded-[28px] shadow-2xl border border-slate-200 w-full max-w-2xl overflow-hidden animate-in fade-in zoom-in-95 my-6">
-            <div className="p-5 border-b border-slate-100 bg-gradient-to-r from-blue-700 via-indigo-700 to-blue-800 text-white flex items-center justify-between">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-[28px] shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95">
+            <div className="shrink-0 p-5 border-b border-slate-100 bg-gradient-to-r from-blue-700 via-indigo-700 to-blue-800 text-white flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-2xl bg-white/20 flex items-center justify-center text-amber-300">
                   <CalendarDays size={22} />
@@ -873,7 +873,7 @@ export default function YouthDutySchedulePage() {
               </button>
             </div>
 
-            <div className="p-5 sm:p-6 space-y-5 max-h-[75vh] overflow-y-auto text-xs sm:text-sm">
+            <div className="p-5 sm:p-6 space-y-5 flex-1 min-h-0 overflow-y-auto custom-scrollbar text-xs sm:text-sm">
               {/* Row 1: Năm học & Tuần & Thứ */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
@@ -1090,7 +1090,7 @@ export default function YouthDutySchedulePage() {
               </div>
             </div>
 
-            <div className="p-4 sm:p-5 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-3">
+            <div className="shrink-0 p-4 sm:p-5 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-3">
               <button
                 type="button"
                 onClick={() => setIsScheduleModalOpen(false)}
@@ -1113,10 +1113,10 @@ export default function YouthDutySchedulePage() {
 
       {/* 4.2 DELETE SCHEDULE MODAL */}
       {isDeleteModalOpen && scheduleToDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md p-6 space-y-4 animate-in fade-in zoom-in-95">
-            <div className="flex items-center gap-3 text-rose-600">
-              <div className="w-12 h-12 rounded-2xl bg-rose-100 flex items-center justify-center text-rose-600">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95">
+            <div className="shrink-0 flex items-center gap-3 text-rose-600 px-6 pt-5 pb-3 border-b border-slate-100">
+              <div className="w-12 h-12 rounded-2xl bg-rose-100 flex items-center justify-center text-rose-600 shrink-0">
                 <Trash2 size={24} />
               </div>
               <div>
@@ -1125,11 +1125,13 @@ export default function YouthDutySchedulePage() {
               </div>
             </div>
 
-            <p className="text-xs text-slate-600 leading-relaxed">
-              Bạn có chắc chắn muốn xóa lịch trực <strong>{scheduleToDelete.dayOfWeek}</strong> (Tuần {scheduleToDelete.weekNumber} - {scheduleToDelete.assignedPeople}) không?
-            </p>
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar px-6 py-4">
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Bạn có chắc chắn muốn xóa lịch trực <strong>{scheduleToDelete.dayOfWeek}</strong> (Tuần {scheduleToDelete.weekNumber} - {scheduleToDelete.assignedPeople}) không?
+              </p>
+            </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2">
+            <div className="shrink-0 flex items-center justify-end gap-2 px-6 py-3.5 bg-slate-50 border-t border-slate-100">
               <button
                 type="button"
                 onClick={() => {
@@ -1155,10 +1157,10 @@ export default function YouthDutySchedulePage() {
 
       {/* 4.3 COPY WEEK MODAL */}
       {isCopyWeekModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md p-6 space-y-4 animate-in fade-in zoom-in-95">
-            <div className="flex items-center gap-3 text-amber-600">
-              <div className="w-12 h-12 rounded-2xl bg-amber-100 flex items-center justify-center text-amber-600">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95">
+            <div className="shrink-0 flex items-center gap-3 text-amber-600 px-6 pt-5 pb-3 border-b border-slate-100">
+              <div className="w-12 h-12 rounded-2xl bg-amber-100 flex items-center justify-center text-amber-600 shrink-0">
                 <Copy size={24} />
               </div>
               <div>
@@ -1167,7 +1169,7 @@ export default function YouthDutySchedulePage() {
               </div>
             </div>
 
-            <div className="space-y-3 text-xs">
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar px-6 py-4 space-y-3 text-xs">
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Tuần nguồn (Tuần cần copy):</label>
                 <select
@@ -1209,7 +1211,7 @@ export default function YouthDutySchedulePage() {
               </label>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2">
+            <div className="shrink-0 flex items-center justify-end gap-2 px-6 py-3.5 bg-slate-50 border-t border-slate-100">
               <button
                 type="button"
                 onClick={() => setIsCopyWeekModalOpen(false)}
@@ -1232,9 +1234,9 @@ export default function YouthDutySchedulePage() {
 
       {/* 4.4 TASK CONFIGURATION MODAL */}
       {isTaskConfigModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg p-6 space-y-4 animate-in fade-in zoom-in-95">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95">
+            <div className="shrink-0 flex items-center justify-between border-b border-slate-100 px-6 py-4">
               <h3 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
                 <Settings size={18} className="text-blue-600" />
                 Cấu hình nội dung công việc trực Đoàn
@@ -1248,7 +1250,7 @@ export default function YouthDutySchedulePage() {
               </button>
             </div>
 
-            <div className="space-y-3">
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar px-6 py-4 space-y-3">
               {/* Add task input */}
               <div className="flex gap-2">
                 <input
@@ -1287,7 +1289,7 @@ export default function YouthDutySchedulePage() {
               </div>
             </div>
 
-            <div className="flex justify-end pt-2">
+            <div className="shrink-0 flex justify-end px-6 py-3.5 bg-slate-50 border-t border-slate-100">
               <button
                 type="button"
                 onClick={() => setIsTaskConfigModalOpen(false)}

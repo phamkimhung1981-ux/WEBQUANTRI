@@ -63,7 +63,7 @@ export default function Sidebar({ isOpen, setIsOpen, hideOnDesktop = false }: Si
       {/* Mobile overlay */}
       <div 
         className={cn(
-          "fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-900 lg:hidden transition-opacity duration-300",
+          "fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-[47] lg:hidden transition-opacity duration-300",
           isOpen ? "opacity-100" : "opacity-0 pointer-events-none"
         )}
         onClick={() => setIsOpen(false)}

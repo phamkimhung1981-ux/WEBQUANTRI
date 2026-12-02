@@ -304,9 +304,9 @@ export default function Teachers() {
       </div>
 
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-sm">
           <div className="bg-white/95 backdrop-blur-2xl rounded-[24px] shadow-2xl border border-white/50 w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
+            <div className="shrink-0 px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
               <h3 className="text-lg font-extrabold text-slate-800 uppercase tracking-wide">
                 {editingTeacher ? 'Chỉnh sửa Giáo viên' : 'Thêm mới Giáo viên'}
               </h3>
@@ -315,7 +315,7 @@ export default function Teachers() {
               </button>
             </div>
             
-            <div className="p-6 overflow-y-auto">
+            <div className="flex-1 min-h-0 p-6 overflow-y-auto custom-scrollbar">
               <form id="teacherForm" onSubmit={handleSubmit} className="space-y-4">
                 <div className="grid grid-cols-2 gap-4">
                   <div>
@@ -403,7 +403,7 @@ export default function Teachers() {
               </form>
             </div>
 
-            <div className="px-6 py-4 border-t border-slate-100 flex justify-end gap-3 bg-slate-50/50">
+            <div className="shrink-0 px-6 py-4 border-t border-slate-100 flex justify-end gap-3 bg-slate-50/50">
               <button 
                 onClick={() => setIsModalOpen(false)} 
                 className="px-4 py-2 text-[13px] font-bold text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 transition-colors"
@@ -423,15 +423,15 @@ export default function Teachers() {
       )}
 
       {deletingTeacher && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
-          <div className="bg-white/95 backdrop-blur-2xl rounded-[24px] shadow-2xl border border-white/50 w-full max-w-sm overflow-hidden">
-            <div className="p-6">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-sm">
+          <div className="bg-white/95 backdrop-blur-2xl rounded-[24px] shadow-2xl border border-white/50 w-full max-w-sm max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-6">
               <h3 className="text-lg font-extrabold text-slate-800 mb-2 uppercase tracking-wide">Xác nhận xóa</h3>
               <p className="text-[13px] font-medium text-slate-600">
                 Bạn có chắc chắn muốn xóa hồ sơ giáo viên <span className="font-bold text-slate-900">{deletingTeacher.name}</span>?
               </p>
             </div>
-            <div className="px-6 py-4 border-t border-slate-100 flex items-center justify-end gap-3 bg-slate-50/50">
+            <div className="shrink-0 px-6 py-4 border-t border-slate-100 flex items-center justify-end gap-3 bg-slate-50/50">
               <button disabled={isDeleting} onClick={() => setDeletingTeacher(null)} className="px-4 py-2 text-[13px] font-bold text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 transition-colors disabled:opacity-50">
                 Hủy
               </button>
@@ -444,9 +444,9 @@ export default function Teachers() {
       )}
 
       {isDeleteAllModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
-          <div className="bg-white/95 backdrop-blur-2xl rounded-[24px] shadow-2xl border border-white/50 w-full max-w-md overflow-hidden">
-            <div className="p-6">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-sm">
+          <div className="bg-white/95 backdrop-blur-2xl rounded-[24px] shadow-2xl border border-white/50 w-full max-w-md max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-6">
               <div className="w-12 h-12 bg-rose-50 rounded-xl flex items-center justify-center mb-4">
                 <Trash2 className="w-6 h-6 text-rose-600" />
               </div>
@@ -455,7 +455,7 @@ export default function Teachers() {
                 Hành động này sẽ xóa <span className="font-bold text-rose-600">tất cả {teachers.length} giáo viên</span> hiện có trong hệ thống và không thể hoàn tác. Bạn có chắc chắn muốn tiếp tục?
               </p>
             </div>
-            <div className="px-6 py-4 border-t border-slate-100 flex items-center justify-end gap-3 bg-slate-50/50">
+            <div className="shrink-0 px-6 py-4 border-t border-slate-100 flex items-center justify-end gap-3 bg-slate-50/50">
               <button disabled={isDeletingAll} onClick={() => setIsDeleteAllModalOpen(false)} className="px-4 py-2 text-[13px] font-bold text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 transition-colors disabled:opacity-50">
                 Hủy bỏ
               </button>

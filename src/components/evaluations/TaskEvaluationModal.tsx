@@ -485,8 +485,8 @@ export default function TaskEvaluationModal({ assignment, initialAssigneeId, onC
   const evaluatorTeacher = teachers.find(t => t.id === (user?.id || assignment.evaluatorId));
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl overflow-hidden my-4 sm:my-8 flex flex-col max-h-[92vh] animate-in fade-in zoom-in-95 duration-200">
+    <div className="fixed inset-0 z-[1100] flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm">
+      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl overflow-hidden flex flex-col max-h-[90vh] animate-in fade-in zoom-in-95 duration-200">
         
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-gradient-to-r from-blue-700 to-indigo-700 text-white shrink-0">
@@ -508,7 +508,7 @@ export default function TaskEvaluationModal({ assignment, initialAssigneeId, onC
           </button>
         </div>
         
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
+        <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-4 sm:p-6 space-y-5">
           
           {/* Thông tin công việc & Người đánh giá */}
           <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 text-sm space-y-2">

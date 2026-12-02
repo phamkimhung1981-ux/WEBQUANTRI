@@ -182,7 +182,7 @@ export default function TaskImportModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
+    <div className="fixed inset-0 z-[1100] flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
       <div className="bg-white rounded-3xl shadow-2xl max-w-2xl w-full overflow-hidden border border-slate-100 flex flex-col max-h-[90vh]">
         {/* MODAL HEADER */}
         <div className="bg-gradient-to-r from-blue-700 via-indigo-700 to-slate-800 p-5 text-white flex items-center justify-between shrink-0">
@@ -238,7 +238,7 @@ export default function TaskImportModal({
         </div>
 
         {/* MODAL BODY */}
-        <div className="p-5 sm:p-6 overflow-y-auto space-y-5 flex-1">
+        <div className="p-5 sm:p-6 overflow-y-auto space-y-5 flex-1 min-h-0 custom-scrollbar">
           {successMsg && (
             <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs sm:text-sm font-bold flex items-center gap-2.5">
               <CheckCircle size={18} className="text-emerald-600 shrink-0" />

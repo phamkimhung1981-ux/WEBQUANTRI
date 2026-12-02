@@ -61,9 +61,9 @@ export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
 
       {/* MODAL XÁC NHẬN KHI CÓ DỮ LIỆU CHƯA LƯU */}
       {isConfirmDialogOpen && (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-5 border border-slate-200 animate-in zoom-in-95 duration-200 select-none">
-            <div className="flex items-center gap-3.5 text-amber-600">
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full max-h-[90vh] flex flex-col overflow-hidden border border-slate-200 animate-in zoom-in-95 duration-200 select-none">
+            <div className="shrink-0 px-6 pt-6 pb-3 flex items-center gap-3.5 text-amber-600">
               <div className="w-12 h-12 rounded-2xl bg-amber-100 border border-amber-200 flex items-center justify-center shrink-0">
                 <span className="text-2xl">⚠️</span>
               </div>
@@ -77,13 +77,15 @@ export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
               </div>
             </div>
 
-            <div className="p-4 bg-amber-50/70 border border-amber-200/80 rounded-xl">
-              <p className="text-xs sm:text-sm font-semibold text-slate-800 leading-relaxed text-center">
-                “{promptMessage}”
-              </p>
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar px-6 py-2">
+              <div className="p-4 bg-amber-50/70 border border-amber-200/80 rounded-xl">
+                <p className="text-xs sm:text-sm font-semibold text-slate-800 leading-relaxed text-center">
+                  “{promptMessage}”
+                </p>
+              </div>
             </div>
 
-            <div className="pt-2 flex items-center justify-end gap-3 border-t border-slate-100">
+            <div className="shrink-0 px-6 py-4 flex items-center justify-end gap-3 bg-slate-50 border-t border-slate-100">
               <button
                 type="button"
                 onClick={cancelNavigation}

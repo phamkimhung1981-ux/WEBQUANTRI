@@ -40,13 +40,13 @@ export default function DepartmentSchedulePrintModal({
   const yearStr = schedule.year ? String(schedule.year) : '2026';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/75 backdrop-blur-sm print:p-0 print:bg-white animate-in fade-in duration-150">
+    <div className="fixed inset-0 z-[1100] flex items-center justify-center p-2 sm:p-4 bg-slate-900/75 backdrop-blur-sm print:p-0 print:bg-white print:static print:block animate-in fade-in duration-150">
       
       {/* Container */}
-      <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-5xl w-full max-h-[94vh] flex flex-col overflow-hidden print:max-h-none print:shadow-none print:border-none print:rounded-none">
+      <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-5xl w-full max-h-[90vh] flex flex-col overflow-hidden print:max-h-none print:shadow-none print:border-none print:rounded-none print:block">
         
         {/* Modal Topbar (Hidden when printing) */}
-        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50 print:hidden">
+        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50 print:hidden shrink-0">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center">
               <Printer size={18} />
@@ -89,7 +89,7 @@ export default function DepartmentSchedulePrintModal({
         </div>
 
         {/* Printable Document Area */}
-        <div className="flex-1 overflow-y-auto p-6 sm:p-10 bg-slate-100/50 print:p-0 print:bg-white">
+        <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-6 sm:p-10 bg-slate-100/50 print:p-0 print:bg-white print:overflow-visible">
           <div 
             ref={printAreaRef}
             className="bg-white shadow-md border border-slate-200 rounded-xl p-8 sm:p-12 mx-auto max-w-[850px] print:shadow-none print:border-none print:p-0 text-black font-['Times_New_Roman',serif]"

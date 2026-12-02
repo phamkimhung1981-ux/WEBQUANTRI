@@ -68,9 +68,9 @@ export default function ConductSettingsModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4 overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-200 my-8">
-        <div className="bg-gradient-to-r from-slate-800 to-slate-900 text-white p-5 flex items-center justify-between">
+    <div className="fixed inset-0 z-[1100] flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-3 sm:p-4">
+      <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-200">
+        <div className="bg-gradient-to-r from-slate-800 to-slate-900 text-white p-5 flex items-center justify-between shrink-0">
           <h2 className="text-lg font-bold flex items-center gap-2">
             <Sliders size={20} className="text-amber-400" />
             CẤU HÌNH ĐIỂM CHUẨN & NGƯỠNG XẾP LOẠI
@@ -83,7 +83,8 @@ export default function ConductSettingsModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+        <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+          <div className="p-6 space-y-4 flex-1 min-h-0 overflow-y-auto custom-scrollbar">
           {errorMsg && (
             <div className="bg-rose-50 border border-rose-200 text-rose-700 text-xs p-3 rounded-xl flex items-center gap-2">
               <AlertCircle size={16} className="shrink-0" />
@@ -166,7 +167,8 @@ export default function ConductSettingsModal({
             </p>
           </div>
 
-          <div className="pt-2 flex items-center justify-end gap-3 border-t border-slate-200">
+          </div>
+          <div className="px-6 py-4 bg-slate-50 flex items-center justify-end gap-3 border-t border-slate-200 shrink-0">
             <button
               type="button"
               onClick={onClose}

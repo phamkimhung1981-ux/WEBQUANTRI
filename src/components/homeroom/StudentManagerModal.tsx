@@ -308,8 +308,8 @@ export default function StudentManagerModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-white rounded-3xl max-w-4xl w-full shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-200 relative my-auto">
+    <div className="fixed inset-0 z-[1100] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+      <div className="bg-white rounded-3xl max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-200 relative">
         {/* Custom Confirmation Modal Overlay */}
         {studentToDelete && (
           <div className="absolute inset-0 bg-slate-900/80 backdrop-blur-sm z-50 flex items-center justify-center p-6">
@@ -415,7 +415,7 @@ export default function StudentManagerModal({
 
 
         {/* Header */}
-        <div className="bg-gradient-to-r from-[#123B78] to-[#1457D9] px-6 py-5 text-white flex items-center justify-between">
+        <div className="bg-gradient-to-r from-[#123B78] to-[#1457D9] px-6 py-5 text-white flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
             <div className="p-2.5 bg-white/10 rounded-xl backdrop-blur-md">
               <Users size={22} className="text-blue-200" />
@@ -434,7 +434,7 @@ export default function StudentManagerModal({
         </div>
 
         {/* Tab Navigation & Export Button */}
-        <div className="flex flex-wrap items-center justify-between border-b border-slate-200 bg-slate-50 px-6 pt-3 gap-2">
+        <div className="flex flex-wrap items-center justify-between border-b border-slate-200 bg-slate-50 px-6 pt-3 gap-2 shrink-0">
           <div className="flex gap-2">
             <button
               onClick={() => setActiveTab('excel')}
@@ -480,7 +480,7 @@ export default function StudentManagerModal({
 
         {/* Global alerts */}
         {(errorMsg || successMsg) && (
-          <div className="px-6 pt-4">
+          <div className="px-6 pt-4 shrink-0">
             {errorMsg && (
               <div className="bg-rose-50 border border-rose-200 text-rose-700 text-xs p-3 rounded-xl flex items-center gap-2 font-medium animate-in fade-in">
                 <AlertCircle size={16} className="shrink-0 text-rose-600" />
@@ -497,7 +497,7 @@ export default function StudentManagerModal({
         )}
 
         {/* Tab Body */}
-        <div className="p-6 max-h-[70vh] overflow-y-auto">
+        <div className="p-6 flex-1 min-h-0 overflow-y-auto custom-scrollbar">
           {/* TAB 1: NHẬP TỪ FILE EXCEL (DEFAULT & PRIORITY) */}
           {activeTab === 'excel' && (
             <div className="space-y-4 text-xs">

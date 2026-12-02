@@ -269,9 +269,9 @@ export default function Departments() {
       )}
 
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
-          <div className="bg-white/95 backdrop-blur-2xl rounded-[24px] shadow-2xl border border-white/50 w-full max-w-lg flex flex-col overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-sm">
+          <div className="bg-white/95 backdrop-blur-2xl rounded-[24px] shadow-2xl border border-white/50 w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="shrink-0 px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
               <h3 className="text-lg font-bold text-slate-900">
                 {editingDept ? 'Chỉnh sửa Tổ chuyên môn' : 'Thêm Tổ chuyên môn mới'}
               </h3>
@@ -280,7 +280,7 @@ export default function Departments() {
               </button>
             </div>
             
-            <div className="p-6">
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-6">
               <form id="dept-form" onSubmit={handleSave} className="space-y-4">
                 <div className="space-y-1">
                   <label className="text-sm font-medium text-slate-700">Tên tổ chuyên môn</label>
@@ -309,7 +309,7 @@ export default function Departments() {
               </form>
             </div>
 
-            <div className="px-6 py-4 border-t border-slate-100 flex items-center justify-end gap-3 bg-slate-50">
+            <div className="shrink-0 px-6 py-4 border-t border-slate-100 flex items-center justify-end gap-3 bg-slate-50">
               <button onClick={() => setIsModalOpen(false)} className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors">
                 Hủy
               </button>
@@ -322,16 +322,16 @@ export default function Departments() {
       )}
 
       {deletingDept && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
-          <div className="bg-white/95 backdrop-blur-2xl rounded-[24px] shadow-2xl border border-white/50 w-full max-w-md flex flex-col overflow-hidden">
-            <div className="p-6">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-sm">
+          <div className="bg-white/95 backdrop-blur-2xl rounded-[24px] shadow-2xl border border-white/50 w-full max-w-md max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-6">
               <h3 className="text-lg font-bold text-slate-900 mb-2">Xác nhận xóa tổ</h3>
               <p className="text-sm text-slate-600">
                 Bạn có chắc chắn muốn xóa tổ <span className="font-semibold text-slate-900">{deletingDept.name}</span>? 
                 (Lưu ý: Các giáo viên thuộc tổ này sẽ cần được cập nhật lại thông tin)
               </p>
             </div>
-            <div className="px-6 py-4 border-t border-slate-100 flex items-center justify-end gap-3 bg-slate-50">
+            <div className="shrink-0 px-6 py-4 border-t border-slate-100 flex items-center justify-end gap-3 bg-slate-50">
               <button onClick={() => setDeletingDept(null)} className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors">
                 Hủy
               </button>

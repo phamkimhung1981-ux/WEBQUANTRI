@@ -2671,10 +2671,10 @@ export default function Homeroom() {
 
       {/* MODAL BÁO CÁO HOÀN THÀNH XẾP LOẠI HỌC SINH CỦA GVCN */}
       {showReportCompletionModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 animate-in fade-in duration-150">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-lg w-full overflow-hidden border border-slate-200 space-y-4">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-3 sm:p-4 animate-in fade-in duration-150">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden border border-slate-200">
             {/* Header */}
-            <div className="bg-gradient-to-r from-[#123B78] to-[#1457D9] text-white p-5 flex items-center justify-between">
+            <div className="bg-gradient-to-r from-[#123B78] to-[#1457D9] text-white p-5 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-2xl bg-white/20 flex items-center justify-center text-white">
                   <Megaphone size={20} />
@@ -2698,7 +2698,7 @@ export default function Homeroom() {
             </div>
 
             {/* Body */}
-            <div className="p-6 space-y-4 text-xs">
+            <div className="p-6 space-y-4 text-xs flex-1 min-h-0 overflow-y-auto custom-scrollbar">
               <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-2.5">
                 <div className="flex items-center justify-between border-b border-slate-200 pb-2">
                   <span className="text-slate-500 font-bold">Lớp học:</span>
@@ -2766,7 +2766,7 @@ export default function Homeroom() {
             </div>
 
             {/* Footer */}
-            <div className="p-4 bg-slate-100 border-t border-slate-200 flex items-center justify-end gap-2.5">
+            <div className="p-4 bg-slate-100 border-t border-slate-200 flex items-center justify-end gap-2.5 shrink-0">
               <button
                 type="button"
                 onClick={() => setShowReportCompletionModal(false)}
@@ -2978,8 +2978,8 @@ export default function Homeroom() {
 
       {/* Modal: Xác nhận Xóa danh sách học sinh đã chọn */}
       {showBulkDeleteConfirm && selectedClass && (
-        <div className="fixed inset-0 bg-slate-900/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-sm w-full p-6 border border-slate-200 shadow-2xl animate-in fade-in zoom-in-95 duration-150 text-xs">
+        <div className="fixed inset-0 bg-slate-900/75 backdrop-blur-sm z-[1100] flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full max-h-[90vh] flex flex-col overflow-hidden p-6 border border-slate-200 shadow-2xl animate-in fade-in zoom-in-95 duration-150 text-xs">
             <div className="text-center space-y-4">
               <div className="w-12 h-12 bg-rose-100 rounded-full flex items-center justify-center mx-auto text-rose-600">
                 <Trash2 size={24} />
@@ -3154,10 +3154,10 @@ export default function Homeroom() {
 
       {/* MODAL 1: CHI TIẾT VI PHẠM CỦA HỌC SINH */}
       {isStudentViolationsModalOpen && selectedStudentForViolationsModal && (
-        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-[1100] flex items-center justify-center p-3 sm:p-4">
           <div className="bg-white rounded-3xl max-w-3xl w-full shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in duration-150 max-h-[90vh] flex flex-col">
             {/* Header */}
-            <div className="px-6 py-4 bg-gradient-to-r from-rose-600 to-rose-700 text-white flex items-center justify-between flex-shrink-0">
+            <div className="px-6 py-4 bg-gradient-to-r from-rose-600 to-rose-700 text-white flex items-center justify-between shrink-0">
               <div>
                 <h3 className="font-black text-base sm:text-lg flex items-center gap-2">
                   <ShieldAlert size={20} />
@@ -3177,7 +3177,7 @@ export default function Homeroom() {
             </div>
 
             {/* Content Table */}
-            <div className="p-6 overflow-y-auto space-y-4 text-xs flex-1">
+            <div className="p-6 flex-1 min-h-0 overflow-y-auto custom-scrollbar space-y-4 text-xs">
               {selectedStudentForViolationsModal.summary.violations.length === 0 ? (
                 <div className="py-12 text-center text-slate-500 italic space-y-2">
                   <CheckCircle2 size={36} className="mx-auto text-emerald-500" />
@@ -3256,10 +3256,10 @@ export default function Homeroom() {
 
       {/* MODAL 2: GHI NHẬN VI PHẠM CHO HỌC SINH TỪ CÔNG TÁC CHỦ NHIỆM */}
       {isRecordViolationModalOpen && selectedStudentForNewViolation && (
-        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in duration-150">
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-[1100] flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in duration-150">
             {/* Header */}
-            <div className="px-6 py-4 bg-gradient-to-r from-blue-700 to-indigo-800 text-white flex items-center justify-between">
+            <div className="px-6 py-4 bg-gradient-to-r from-blue-700 to-indigo-800 text-white flex items-center justify-between shrink-0">
               <h3 className="font-black text-base flex items-center gap-2">
                 <PlusCircle size={18} />
                 <span>GHI NHẬN VI PHẠM HỌC SINH</span>
@@ -3274,7 +3274,8 @@ export default function Homeroom() {
             </div>
 
             {/* Form */}
-            <form onSubmit={handleSaveNewViolationFromHomeroom} className="p-6 space-y-4 text-xs">
+            <form onSubmit={handleSaveNewViolationFromHomeroom} className="flex flex-col flex-1 min-h-0 overflow-hidden text-xs">
+              <div className="p-6 space-y-4 flex-1 min-h-0 overflow-y-auto custom-scrollbar">
               <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl space-y-1">
                 <p className="font-black text-blue-900 text-sm">{selectedStudentForNewViolation.fullName || selectedStudentForNewViolation.name}</p>
                 <p className="text-slate-600">
@@ -3350,7 +3351,8 @@ export default function Homeroom() {
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+              </div>
+              <div className="flex items-center justify-end gap-2 px-6 py-4 border-t border-slate-100 bg-slate-50/70 shrink-0">
                 <button
                   type="button"
                   onClick={() => setIsRecordViolationModalOpen(false)}
@@ -3373,10 +3375,10 @@ export default function Homeroom() {
 
       {/* MODAL CHI TIẾT TỔNG HỢP RÈN LUYỆN THÁNG (TỔNG HỢP CÁC TUẦN CỦA ĐOÀN TN) */}
       {selectedStudentForMonthlyDetail && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
           <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-2xl overflow-hidden flex flex-col max-h-[90vh]">
             {/* Header */}
-            <div className="p-5 bg-gradient-to-r from-blue-900 to-indigo-900 text-white flex items-center justify-between">
+            <div className="p-5 bg-gradient-to-r from-blue-900 to-indigo-900 text-white flex items-center justify-between shrink-0">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-2xl bg-blue-500/20 border border-blue-400/30 flex items-center justify-center">
                   <Calendar size={20} className="text-blue-300" />
@@ -3400,7 +3402,7 @@ export default function Homeroom() {
             </div>
 
             {/* Body */}
-            <div className="p-5 space-y-4 overflow-y-auto text-xs">
+            <div className="p-5 space-y-4 flex-1 min-h-0 overflow-y-auto custom-scrollbar text-xs">
               {/* Summary Stats */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200 text-center">
@@ -3480,7 +3482,7 @@ export default function Homeroom() {
             </div>
 
             {/* Footer */}
-            <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-end">
+            <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-end shrink-0">
               <button
                 type="button"
                 onClick={() => setSelectedStudentForMonthlyDetail(null)}

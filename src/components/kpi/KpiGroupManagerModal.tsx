@@ -435,13 +435,13 @@ export default function KpiGroupManagerModal({ isOpen, onClose, onSelectGroup }:
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-[1100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
       <div 
         className="bg-white rounded-2xl max-w-4xl w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh] animate-in zoom-in-95 duration-200"
         onClick={e => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-6 py-4 bg-gradient-to-r from-slate-900 via-blue-950 to-indigo-900 text-white flex items-center justify-between shadow-sm">
+        <div className="px-6 py-4 bg-gradient-to-r from-slate-900 via-blue-950 to-indigo-900 text-white flex items-center justify-between shadow-sm shrink-0">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-blue-500/20 border border-blue-400/30 flex items-center justify-center text-blue-300">
               <Layers className="w-5 h-5" />
@@ -462,7 +462,7 @@ export default function KpiGroupManagerModal({ isOpen, onClose, onSelectGroup }:
         </div>
 
         {/* Tab Selector */}
-        <div className="bg-slate-100 border-b border-slate-200 flex px-6">
+        <div className="bg-slate-100 border-b border-slate-200 flex px-6 shrink-0">
           <button
             onClick={() => setActiveTab('groups')}
             className={cn(
@@ -492,7 +492,7 @@ export default function KpiGroupManagerModal({ isOpen, onClose, onSelectGroup }:
         {/* Feedback Banner */}
         {feedback && (
           <div className={cn(
-            "px-6 py-2.5 text-xs font-semibold flex items-center gap-2 transition-all",
+            "px-6 py-2.5 text-xs font-semibold flex items-center gap-2 transition-all shrink-0",
             feedback.type === 'success' 
               ? "bg-emerald-50 text-emerald-800 border-b border-emerald-100" 
               : "bg-rose-50 text-rose-800 border-b border-rose-100"
@@ -507,7 +507,7 @@ export default function KpiGroupManagerModal({ isOpen, onClose, onSelectGroup }:
         )}
 
         {/* Content Area */}
-        <div className="p-6 overflow-y-auto flex-1 space-y-5 bg-slate-50/50">
+        <div className="p-6 overflow-y-auto flex-1 min-h-0 custom-scrollbar space-y-5 bg-slate-50/50">
           {activeTab === 'groups' ? (
             <>
               {/* Tab 1: Groups Active Bar */}
@@ -899,7 +899,7 @@ export default function KpiGroupManagerModal({ isOpen, onClose, onSelectGroup }:
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-3.5 bg-white border-t border-slate-200 flex items-center justify-between">
+        <div className="px-6 py-3.5 bg-white border-t border-slate-200 flex items-center justify-between shrink-0">
           <div className="text-xs text-slate-500 font-medium">
             {activeTab === 'groups' ? (
               <span>Tổng cộng: <span className="font-bold text-slate-800">{kpiGroups.length}</span> nhóm KPI</span>
@@ -919,12 +919,12 @@ export default function KpiGroupManagerModal({ isOpen, onClose, onSelectGroup }:
 
       {/* Sub-modal: Form Add/Edit KPI Group (Cấp 1) */}
       {isFormOpen && (
-        <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs animate-in fade-in duration-150">
+        <div className="fixed inset-0 z-[1200] flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs animate-in fade-in duration-150">
           <div 
-            className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95 duration-150"
+            className="bg-white rounded-2xl max-w-md w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95 duration-150"
             onClick={e => e.stopPropagation()}
           >
-            <div className="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between">
+            <div className="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between shrink-0">
               <h3 className="text-sm font-bold tracking-tight flex items-center gap-2">
                 <FolderTree className="w-4 h-4 text-blue-400" />
                 {editingGroup ? 'CHỈNH SỬA NHÓM KPI (CẤP 1)' : 'THÊM NHÓM KPI MỚI (CẤP 1)'}
@@ -938,7 +938,8 @@ export default function KpiGroupManagerModal({ isOpen, onClose, onSelectGroup }:
               </button>
             </div>
 
-            <form onSubmit={handleSaveGroup} className="p-5 space-y-4">
+            <form onSubmit={handleSaveGroup} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+              <div className="p-5 space-y-4 flex-1 min-h-0 overflow-y-auto custom-scrollbar">
               {formError && (
                 <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 flex items-start gap-2">
                   <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
@@ -1017,7 +1018,9 @@ export default function KpiGroupManagerModal({ isOpen, onClose, onSelectGroup }:
                 />
               </div>
 
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2.5">
+              </div>
+
+              <div className="px-5 py-3.5 border-t border-slate-100 flex items-center justify-end gap-2.5 bg-slate-50/50 shrink-0">
                 <button
                   type="button"
                   onClick={() => setIsFormOpen(false)}
@@ -1040,12 +1043,12 @@ export default function KpiGroupManagerModal({ isOpen, onClose, onSelectGroup }:
 
       {/* Sub-modal: Form Add/Edit KPI Category (Cấp 2) */}
       {isCatFormOpen && (
-        <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs animate-in fade-in duration-150">
+        <div className="fixed inset-0 z-[1200] flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs animate-in fade-in duration-150">
           <div 
-            className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95 duration-150"
+            className="bg-white rounded-2xl max-w-md w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95 duration-150"
             onClick={e => e.stopPropagation()}
           >
-            <div className="px-5 py-3.5 bg-indigo-950 text-white flex items-center justify-between">
+            <div className="px-5 py-3.5 bg-indigo-950 text-white flex items-center justify-between shrink-0">
               <h3 className="text-sm font-bold tracking-tight flex items-center gap-2">
                 <Layers className="w-4 h-4 text-indigo-400" />
                 {editingCat ? 'CHỈNH SỬA NHÓM TIÊU CHÍ (CẤP 2)' : 'THÊM NHÓM TIÊU CHÍ MỚI (CẤP 2)'}
@@ -1059,7 +1062,8 @@ export default function KpiGroupManagerModal({ isOpen, onClose, onSelectGroup }:
               </button>
             </div>
 
-            <form onSubmit={handleSaveCategory} className="p-5 space-y-4">
+            <form onSubmit={handleSaveCategory} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+              <div className="p-5 space-y-4 flex-1 min-h-0 overflow-y-auto custom-scrollbar">
               {catFormError && (
                 <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 flex items-start gap-2">
                   <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
@@ -1156,7 +1160,9 @@ export default function KpiGroupManagerModal({ isOpen, onClose, onSelectGroup }:
                 />
               </div>
 
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2.5">
+              </div>
+
+              <div className="px-5 py-3.5 border-t border-slate-100 flex items-center justify-end gap-2.5 bg-slate-50/50 shrink-0">
                 <button
                   type="button"
                   onClick={() => setIsCatFormOpen(false)}
@@ -1179,12 +1185,12 @@ export default function KpiGroupManagerModal({ isOpen, onClose, onSelectGroup }:
 
       {/* Sub-modal: Delete or Deactivate Confirmation for Group (Cấp 1) */}
       {groupToDelete && (
-        <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-150">
+        <div className="fixed inset-0 z-[1200] flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-150">
           <div 
-            className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden p-6 space-y-4 animate-in zoom-in-95 duration-150"
+            className="bg-white rounded-2xl max-w-md w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95 duration-150"
             onClick={e => e.stopPropagation()}
           >
-            <div className="flex items-start gap-3">
+            <div className="flex items-start gap-3 px-6 pt-6 pb-3 shrink-0">
               <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
                 <ShieldAlert className="w-5 h-5" />
               </div>
@@ -1198,23 +1204,25 @@ export default function KpiGroupManagerModal({ isOpen, onClose, onSelectGroup }:
               </div>
             </div>
 
-            {getKpiCountForGroup(groupToDelete) > 0 ? (
-              <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800 space-y-1.5">
-                <p className="font-bold flex items-center gap-1.5 text-amber-900">
-                  <AlertTriangle className="w-4 h-4 text-amber-600" />
-                  Đang có {getKpiCountForGroup(groupToDelete)} tiêu chí KPI thuộc nhóm này!
+            <div className="px-6 py-2 flex-1 min-h-0 overflow-y-auto custom-scrollbar">
+              {getKpiCountForGroup(groupToDelete) > 0 ? (
+                <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800 space-y-1.5">
+                  <p className="font-bold flex items-center gap-1.5 text-amber-900">
+                    <AlertTriangle className="w-4 h-4 text-amber-600" />
+                    Đang có {getKpiCountForGroup(groupToDelete)} tiêu chí KPI thuộc nhóm này!
+                  </p>
+                  <p className="leading-relaxed">
+                    Để đảm bảo an toàn dữ liệu và các phiếu đánh giá đã ghi nhận, hệ thống sẽ chuyển nhóm này sang trạng thái <strong>"Ngừng sử dụng"</strong> thay vì xóa vĩnh viễn. Các tiêu chí đã có vẫn được bảo lưu đầy đủ.
+                  </p>
+                </div>
+              ) : (
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Nhóm này hiện chưa có tiêu chí KPI nào. Bạn có chắc chắn muốn xóa hoàn toàn khỏi hệ thống không?
                 </p>
-                <p className="leading-relaxed">
-                  Để đảm bảo an toàn dữ liệu và các phiếu đánh giá đã ghi nhận, hệ thống sẽ chuyển nhóm này sang trạng thái <strong>"Ngừng sử dụng"</strong> thay vì xóa vĩnh viễn. Các tiêu chí đã có vẫn được bảo lưu đầy đủ.
-                </p>
-              </div>
-            ) : (
-              <p className="text-xs text-slate-600 leading-relaxed">
-                Nhóm này hiện chưa có tiêu chí KPI nào. Bạn có chắc chắn muốn xóa hoàn toàn khỏi hệ thống không?
-              </p>
-            )}
+              )}
+            </div>
 
-            <div className="pt-2 flex items-center justify-end gap-2.5">
+            <div className="px-6 pt-3 pb-6 flex items-center justify-end gap-2.5 shrink-0">
               <button
                 type="button"
                 onClick={() => setGroupToDelete(null)}
@@ -1237,12 +1245,12 @@ export default function KpiGroupManagerModal({ isOpen, onClose, onSelectGroup }:
 
       {/* Sub-modal: Delete or Deactivate Confirmation for Category (Cấp 2) */}
       {catToDelete && (
-        <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-150">
+        <div className="fixed inset-0 z-[1200] flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-150">
           <div 
-            className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden p-6 space-y-4 animate-in zoom-in-95 duration-150"
+            className="bg-white rounded-2xl max-w-md w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95 duration-150"
             onClick={e => e.stopPropagation()}
           >
-            <div className="flex items-start gap-3">
+            <div className="flex items-start gap-3 px-6 pt-6 pb-3 shrink-0">
               <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
                 <ShieldAlert className="w-5 h-5" />
               </div>
@@ -1256,23 +1264,25 @@ export default function KpiGroupManagerModal({ isOpen, onClose, onSelectGroup }:
               </div>
             </div>
 
-            {getKpiCountForCategory(catToDelete) > 0 ? (
-              <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800 space-y-1.5">
-                <p className="font-bold flex items-center gap-1.5 text-amber-900">
-                  <AlertTriangle className="w-4 h-4 text-amber-600" />
-                  Đang có {getKpiCountForCategory(catToDelete)} tiêu chí KPI con thuộc nhóm này!
+            <div className="px-6 py-2 flex-1 min-h-0 overflow-y-auto custom-scrollbar">
+              {getKpiCountForCategory(catToDelete) > 0 ? (
+                <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800 space-y-1.5">
+                  <p className="font-bold flex items-center gap-1.5 text-amber-900">
+                    <AlertTriangle className="w-4 h-4 text-amber-600" />
+                    Đang có {getKpiCountForCategory(catToDelete)} tiêu chí KPI con thuộc nhóm này!
+                  </p>
+                  <p className="leading-relaxed">
+                    Để đảm bảo an toàn dữ liệu, hệ thống sẽ chuyển nhóm tiêu chí này sang trạng thái <strong>"Ngừng sử dụng"</strong> thay vì xóa vĩnh viễn. Các tiêu chí cụ thể đã có vẫn được giữ nguyên.
+                  </p>
+                </div>
+              ) : (
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Nhóm tiêu chí này hiện chưa có tiêu chí KPI nào. Bạn có chắc chắn muốn xóa hoàn toàn không?
                 </p>
-                <p className="leading-relaxed">
-                  Để đảm bảo an toàn dữ liệu, hệ thống sẽ chuyển nhóm tiêu chí này sang trạng thái <strong>"Ngừng sử dụng"</strong> thay vì xóa vĩnh viễn. Các tiêu chí cụ thể đã có vẫn được giữ nguyên.
-                </p>
-              </div>
-            ) : (
-              <p className="text-xs text-slate-600 leading-relaxed">
-                Nhóm tiêu chí này hiện chưa có tiêu chí KPI nào. Bạn có chắc chắn muốn xóa hoàn toàn không?
-              </p>
-            )}
+              )}
+            </div>
 
-            <div className="pt-2 flex items-center justify-end gap-2.5">
+            <div className="px-6 pt-3 pb-6 flex items-center justify-end gap-2.5 shrink-0">
               <button
                 type="button"
                 onClick={() => setCatToDelete(null)}

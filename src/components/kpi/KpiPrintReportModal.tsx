@@ -87,11 +87,11 @@ export default function KpiPrintReportModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-sm overflow-y-auto print:p-0 print:bg-white">
-      <div className="relative w-full max-w-4xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-6 print:m-0 print:border-none print:shadow-none print:rounded-none">
+    <div className="fixed inset-0 z-[1100] flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-sm print:p-0 print:bg-white print:static print:block">
+      <div className="relative w-full max-w-4xl max-h-[90vh] flex flex-col bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden print:m-0 print:max-h-none print:border-none print:shadow-none print:rounded-none print:block">
         
         {/* Header - Hidden during print */}
-        <div className="flex items-center justify-between px-6 py-4 bg-slate-900 text-white print:hidden">
+        <div className="flex items-center justify-between px-6 py-4 bg-slate-900 text-white print:hidden shrink-0">
           <div className="flex items-center gap-2.5">
             <Printer className="w-5 h-5 text-blue-400" />
             <div>
@@ -128,7 +128,7 @@ export default function KpiPrintReportModal({
         </div>
 
         {/* Printable Paper Canvas */}
-        <div className="p-8 max-h-[80vh] overflow-y-auto print:max-h-none print:p-8 bg-white font-serif text-slate-900" ref={printRef}>
+        <div className="p-8 flex-1 min-h-0 overflow-y-auto custom-scrollbar print:max-h-none print:overflow-visible print:p-8 bg-white font-serif text-slate-900" ref={printRef}>
           
           {/* Official Letterhead */}
           <div className="grid grid-cols-2 text-center text-xs pb-4 border-b border-slate-300">
@@ -472,7 +472,7 @@ export default function KpiPrintReportModal({
         </div>
 
         {/* Footer - Hidden during print */}
-        <div className="flex items-center justify-end px-6 py-3 bg-slate-50 border-t border-slate-200 print:hidden">
+        <div className="flex items-center justify-end px-6 py-3 bg-slate-50 border-t border-slate-200 print:hidden shrink-0">
           <button
             onClick={onClose}
             className="px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-200 transition-colors bg-white rounded-xl border border-slate-300 shadow-sm"

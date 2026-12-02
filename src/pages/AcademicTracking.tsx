@@ -2860,9 +2860,9 @@ export default function AcademicTrackingPage() {
       
       {/* TEST FORMULA VERIFICATION MODAL (MẪU 98 ĐIỂM) */}
       {isTestModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-[24px] max-w-xl w-full p-6 space-y-4 shadow-2xl border border-slate-200">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div className="fixed inset-0 z-[1100] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-[24px] max-w-xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200">
+            <div className="shrink-0 flex items-center justify-between border-b border-slate-100 px-6 py-4">
               <div className="flex items-center gap-2 text-blue-900">
                 <Calculator className="text-amber-500" size={22} />
                 <h3 className="font-black text-slate-900 text-base">Kiểm Thử Công Thức Thi Đua Học Tập</h3>
@@ -2875,6 +2875,8 @@ export default function AcademicTrackingPage() {
                 ✕
               </button>
             </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar px-6 py-4 space-y-4">
 
             <div className="bg-blue-50 border border-blue-200 rounded-xl p-3 text-xs text-blue-900 flex items-center justify-between">
               <div>
@@ -2949,7 +2951,9 @@ export default function AcademicTrackingPage() {
               </div>
             </div>
 
-            <div className="flex items-center justify-end pt-2">
+            </div>
+
+            <div className="shrink-0 flex items-center justify-end px-6 py-3.5 bg-slate-50 border-t border-slate-100">
               <button
                 type="button"
                 onClick={() => setIsTestModalOpen(false)}
@@ -2964,9 +2968,9 @@ export default function AcademicTrackingPage() {
 
       {/* CONFIG MODAL */}
       {isConfigModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-[24px] max-w-lg w-full p-6 space-y-4 shadow-2xl border border-slate-200">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div className="fixed inset-0 z-[1100] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-[24px] max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200">
+            <div className="shrink-0 flex items-center justify-between border-b border-slate-100 px-6 py-4">
               <h3 className="font-black text-slate-900 text-base">Cấu Hình Quy Định Điểm Thi Đua Học Tập</h3>
               <button
                 type="button"
@@ -2977,7 +2981,7 @@ export default function AcademicTrackingPage() {
               </button>
             </div>
 
-            <div className="space-y-3.5 text-xs">
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar px-6 py-4 space-y-3.5 text-xs">
               <div className="p-3 bg-blue-50/70 border border-blue-200 rounded-xl space-y-2">
                 <span className="font-bold text-blue-900 uppercase text-[11px]">1. Điểm nền ban đầu & Điểm cộng</span>
                 <div className="grid grid-cols-2 gap-2.5">
@@ -3104,22 +3108,23 @@ export default function AcademicTrackingPage() {
                 </div>
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setIsConfigModalOpen(false)}
-                  className="px-4 py-2 border border-slate-300 rounded-xl font-bold text-slate-600 hover:bg-slate-100 cursor-pointer"
-                >
-                  Hủy bỏ
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSaveConfig}
-                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold shadow-md cursor-pointer"
-                >
-                  Lưu cấu hình
-                </button>
-              </div>
+            </div>
+
+            <div className="shrink-0 flex items-center justify-end gap-2 px-6 py-3.5 bg-slate-50 border-t border-slate-100 text-xs">
+              <button
+                type="button"
+                onClick={() => setIsConfigModalOpen(false)}
+                className="px-4 py-2 border border-slate-300 rounded-xl font-bold text-slate-600 hover:bg-slate-100 cursor-pointer"
+              >
+                Hủy bỏ
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveConfig}
+                className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold shadow-md cursor-pointer"
+              >
+                Lưu cấu hình
+              </button>
             </div>
           </div>
         </div>
@@ -3127,9 +3132,9 @@ export default function AcademicTrackingPage() {
 
       {/* MODAL CHI TIẾT TỪNG TUẦN CỦA LỚP TRONG THÁNG */}
       {selectedClassForMonthDetail && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-white rounded-[24px] max-w-4xl w-full p-5 sm:p-6 space-y-4 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div className="fixed inset-0 z-[1100] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white rounded-[24px] max-w-4xl w-full shadow-2xl border border-slate-200 max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="shrink-0 flex items-center justify-between border-b border-slate-100 px-5 sm:px-6 py-4">
               <div>
                 <div className="flex items-center gap-2">
                   <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-blue-100 text-blue-800 border border-blue-200">
@@ -3151,6 +3156,8 @@ export default function AcademicTrackingPage() {
                 ✕
               </button>
             </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-5 sm:p-6 space-y-4">
 
             {/* Formula badge */}
             <div className="p-3.5 bg-blue-50 border border-blue-200 rounded-2xl text-xs text-blue-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -3306,7 +3313,9 @@ export default function AcademicTrackingPage() {
               </table>
             </div>
 
-            <div className="flex items-center justify-end pt-2 border-t border-slate-100">
+            </div>
+
+            <div className="shrink-0 flex items-center justify-end px-5 sm:px-6 py-3.5 bg-slate-50 border-t border-slate-100">
               <button
                 type="button"
                 onClick={() => setSelectedClassForMonthDetail(null)}
@@ -3321,9 +3330,9 @@ export default function AcademicTrackingPage() {
 
       {/* MODAL CÔNG THỨC THỐNG KÊ THI ĐUA THEO THÁNG */}
       {isMonthlyFormulaModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-[24px] max-w-lg w-full p-6 space-y-4 shadow-2xl border border-slate-200">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div className="fixed inset-0 z-[1100] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-[24px] max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200">
+            <div className="shrink-0 flex items-center justify-between border-b border-slate-100 px-6 py-4">
               <div className="flex items-center gap-2 text-blue-900">
                 <Calculator className="text-amber-500" size={22} />
                 <h3 className="font-black text-slate-900 text-base">Công Thức Thống Kê Thi Đua Theo Tháng</h3>
@@ -3337,7 +3346,7 @@ export default function AcademicTrackingPage() {
               </button>
             </div>
 
-            <div className="space-y-3 text-xs text-slate-700 leading-relaxed">
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar px-6 py-4 space-y-3 text-xs text-slate-700 leading-relaxed">
               <div className="p-3.5 bg-blue-50 border border-blue-200 rounded-xl space-y-1.5">
                 <p className="font-black text-blue-950 uppercase text-[11px]">1. Nguyên tắc tính điểm bình quân tháng:</p>
                 <div className="bg-white p-2.5 rounded-lg border border-blue-100 text-center font-bold text-blue-900 text-sm">
@@ -3375,7 +3384,7 @@ export default function AcademicTrackingPage() {
               </div>
             </div>
 
-            <div className="flex items-center justify-end pt-2 border-t border-slate-100">
+            <div className="shrink-0 flex items-center justify-end px-6 py-3.5 bg-slate-50 border-t border-slate-100">
               <button
                 type="button"
                 onClick={() => setIsMonthlyFormulaModalOpen(false)}
@@ -3391,8 +3400,8 @@ export default function AcademicTrackingPage() {
       {/* MODAL CẢNH BÁO KHI CHUYỂN TUẦN / NĂM HỌC CÒN DỮ LIỆU CHƯA LƯU */}
       {pendingSwitchAction && (
         <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-150 no-print">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4 border border-slate-200">
-            <div className="flex items-center gap-3">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full max-h-[90vh] flex flex-col overflow-hidden border border-slate-200">
+            <div className="shrink-0 flex items-center gap-3 px-6 pt-5 pb-3 border-b border-slate-100">
               <div className="w-11 h-11 rounded-2xl bg-amber-100 border border-amber-200 text-amber-600 flex items-center justify-center shrink-0">
                 <AlertTriangle size={22} />
               </div>
@@ -3404,11 +3413,13 @@ export default function AcademicTrackingPage() {
               </div>
             </div>
 
-            <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-950 leading-relaxed">
-              Bạn đang chuẩn bị <strong>{pendingSwitchAction.description}</strong>. Hãy lưu dữ liệu trước khi chuyển để đảm bảo không bị mất điểm vừa nhập.
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar px-6 py-4">
+              <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-950 leading-relaxed">
+                Bạn đang chuẩn bị <strong>{pendingSwitchAction.description}</strong>. Hãy lưu dữ liệu trước khi chuyển để đảm bảo không bị mất điểm vừa nhập.
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
+            <div className="shrink-0 flex flex-wrap items-center justify-end gap-2 px-6 py-3.5 bg-slate-50 border-t border-slate-100">
               <button
                 type="button"
                 onClick={() => setPendingSwitchAction(null)}

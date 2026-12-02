@@ -68,11 +68,11 @@ export default function EvaluationDetailModal({
   const formattedDate = safeFormatLocale(session.date, 'toLocaleDateString', 'Chưa cập nhật');
 
   return (
-    <div className="fixed top-0 bottom-0 right-0 left-0 lg:left-[var(--sidebar-width)] z-[2000] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
-      <div className="bg-white/95 backdrop-blur-2xl rounded-[24px] shadow-2xl border border-white/50 w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200 print:shadow-none print:max-w-none print:h-auto print:max-h-none print:rounded-none">
+    <div className="fixed inset-0 z-[2000] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
+      <div className="bg-white/95 backdrop-blur-2xl rounded-[24px] shadow-2xl border border-white/50 w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200 print:shadow-none print:max-w-none print:h-auto print:max-h-none print:rounded-none">
         
         {/* Header - Ẩn khi in */}
-        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50 print:hidden flex-wrap gap-2">
+        <div className="shrink-0 px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50 print:hidden flex-wrap gap-2">
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-5 h-5 text-blue-600" />
             <h3 className="text-lg font-bold text-slate-900">Chi tiết phiếu đánh giá nền nếp & nội quy</h3>
@@ -140,7 +140,7 @@ export default function EvaluationDetailModal({
         </div>
 
         {/* Nội dung phiếu đánh giá trang trọng */}
-        <div className="p-8 overflow-y-auto space-y-6 print:p-0">
+        <div className="flex-1 min-h-0 p-6 sm:p-8 overflow-y-auto custom-scrollbar space-y-6 print:p-0">
           
           {/* Tiêu đề phiếu */}
           <div className="text-center pb-4 border-b border-slate-200">
@@ -312,7 +312,7 @@ export default function EvaluationDetailModal({
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-4 border-t border-slate-100 flex items-center justify-end gap-3 bg-slate-50 print:hidden">
+        <div className="shrink-0 px-6 py-4 border-t border-slate-100 flex items-center justify-end gap-3 bg-slate-50 print:hidden">
           <button
             type="button"
             onClick={onClose}

@@ -162,10 +162,10 @@ export default function EvaluationModal({
   };
 
   return (
-    <div className="fixed top-0 bottom-0 right-0 left-0 lg:left-[var(--sidebar-width)] z-[2000] flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4 overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-xl w-full overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-200 my-8">
+    <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-3 sm:p-4">
+      <div className="bg-white rounded-2xl shadow-2xl max-w-xl w-full max-h-[90vh] flex flex-col overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-200">
         {/* Header */}
-        <div className="bg-gradient-to-r from-[#123B78] to-[#1457D9] text-white p-5 flex items-center justify-between">
+        <div className="bg-gradient-to-r from-[#123B78] to-[#1457D9] text-white p-5 flex items-center justify-between shrink-0">
           <h2 className="text-lg font-bold flex items-center gap-2">
             <Award size={22} className="text-amber-300" />
             ĐÁNH GIÁ RÈN LUYỆN & TRÌNH BGH DUYỆT
@@ -178,7 +178,7 @@ export default function EvaluationModal({
           </button>
         </div>
 
-        <div className="p-6 space-y-5">
+        <div className="p-6 space-y-5 flex-1 min-h-0 overflow-y-auto custom-scrollbar">
           {errorMsg && (
             <div className="bg-rose-50 border border-rose-200 text-rose-700 text-xs p-3 rounded-xl flex items-center gap-2">
               <AlertCircle size={16} className="shrink-0" />
@@ -326,49 +326,50 @@ export default function EvaluationModal({
             )}
           </div>
 
-          {/* Actions */}
-          <div className="pt-2 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200">
+        </div>
+
+        {/* Actions */}
+        <div className="px-6 py-4 bg-slate-50 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 shrink-0">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-colors"
+          >
+            Đóng
+          </button>
+
+          <div className="flex items-center gap-2">
+            {/* If user is BGH and there is an evaluation */}
+            {isBgh && existingEvaluation && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => handleBghConfirm('Yêu cầu điều chỉnh')}
+                  disabled={submitting}
+                  className="px-4 py-2 bg-rose-100 hover:bg-rose-200 text-rose-800 text-xs font-bold rounded-xl transition-colors"
+                >
+                  Yêu cầu sửa
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleBghConfirm('Đã xác nhận')}
+                  disabled={submitting}
+                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow transition-colors flex items-center gap-1.5"
+                >
+                  <CheckCircle size={16} /> BGH Xác nhận
+                </button>
+              </>
+            )}
+
+            {/* GVCN Save as draft or Submit to BGH */}
             <button
               type="button"
-              onClick={onClose}
-              className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-colors"
+              onClick={() => handleTeacherSubmit('Chờ BGH xác nhận')}
+              disabled={submitting}
+              className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow transition-colors flex items-center gap-1.5"
             >
-              Đóng
+              <Send size={16} /> Lưu & Trình BGH
             </button>
-
-            <div className="flex items-center gap-2">
-              {/* If user is BGH and there is an evaluation */}
-              {isBgh && existingEvaluation && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => handleBghConfirm('Yêu cầu điều chỉnh')}
-                    disabled={submitting}
-                    className="px-4 py-2 bg-rose-100 hover:bg-rose-200 text-rose-800 text-xs font-bold rounded-xl transition-colors"
-                  >
-                    Yêu cầu sửa
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleBghConfirm('Đã xác nhận')}
-                    disabled={submitting}
-                    className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow transition-colors flex items-center gap-1.5"
-                  >
-                    <CheckCircle size={16} /> BGH Xác nhận
-                  </button>
-                </>
-              )}
-
-              {/* GVCN Save as draft or Submit to BGH */}
-              <button
-                type="button"
-                onClick={() => handleTeacherSubmit('Chờ BGH xác nhận')}
-                disabled={submitting}
-                className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow transition-colors flex items-center gap-1.5"
-              >
-                <Send size={16} /> Lưu & Trình BGH
-              </button>
-            </div>
           </div>
         </div>
       </div>

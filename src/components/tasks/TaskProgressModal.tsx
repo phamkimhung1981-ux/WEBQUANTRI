@@ -59,9 +59,9 @@ export default function TaskProgressModal({ task, onClose, onSave }: TaskProgres
   };
 
   return (
-    <div className="fixed inset-0 z-[2500] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto">
-      <div className="bg-white rounded-[24px] shadow-2xl border border-slate-200 w-full max-w-xl overflow-hidden animate-in fade-in zoom-in-95 duration-150 my-6">
-        <div className="flex items-center justify-between p-5 border-b border-slate-100 bg-gradient-to-r from-blue-50/80 to-indigo-50/60">
+    <div className="fixed inset-0 z-[2500] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+      <div className="bg-white rounded-[24px] shadow-2xl border border-slate-200 w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+        <div className="flex items-center justify-between p-5 border-b border-slate-100 bg-gradient-to-r from-blue-50/80 to-indigo-50/60 shrink-0">
           <div>
             <span className="text-xs font-bold text-blue-700 uppercase tracking-wider">Cập nhật tiến độ & Kết quả</span>
             <h3 className="text-base sm:text-lg font-bold text-slate-800 line-clamp-1 mt-0.5">
@@ -77,7 +77,8 @@ export default function TaskProgressModal({ task, onClose, onSave }: TaskProgres
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-4">
+        <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+          <div className="p-5 sm:p-6 space-y-4 flex-1 min-h-0 overflow-y-auto custom-scrollbar">
           {/* Brief info */}
           <div className="bg-slate-50 p-3 rounded-xl border border-slate-200/80 text-xs space-y-1.5">
             <div className="flex justify-between text-slate-600">
@@ -210,8 +211,10 @@ export default function TaskProgressModal({ task, onClose, onSave }: TaskProgres
             </div>
           </div>
 
+          </div>
+
           {/* Footer buttons */}
-          <div className="pt-3 border-t border-slate-100 flex justify-end gap-2.5">
+          <div className="px-5 sm:px-6 py-3.5 border-t border-slate-100 bg-slate-50/70 flex justify-end gap-2.5 shrink-0">
             <button
               type="button"
               disabled={isSubmitting}

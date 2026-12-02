@@ -1465,9 +1465,9 @@ export default function AccountManagement() {
 
       {/* MODAL 1: CREATE ACCOUNT */}
       {isCreateModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full border border-slate-200 overflow-hidden my-8 animate-in fade-in duration-200">
-            <div className="bg-gradient-to-r from-blue-700 to-indigo-700 p-5 text-white flex items-center justify-between">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-3 sm:p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full border border-slate-200 max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in duration-200">
+            <div className="shrink-0 bg-gradient-to-r from-blue-700 to-indigo-700 p-5 text-white flex items-center justify-between">
               <div>
                 <h3 className="font-black text-base">KHỞI TẠO TÀI KHOẢN MỚI</h3>
                 <p className="text-xs text-blue-100">Cấp tài khoản đăng nhập cho Cán bộ, Giáo viên, Nhân viên</p>
@@ -1480,7 +1480,8 @@ export default function AccountManagement() {
               </button>
             </div>
 
-            <form onSubmit={handleCreateSubmit} className="p-6 space-y-4 text-xs font-semibold">
+            <form onSubmit={handleCreateSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden text-xs font-semibold">
+              <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-6 space-y-4">
               {/* Select from existing teachers */}
               <div>
                 <label className="block text-slate-700 font-bold mb-1">
@@ -1576,7 +1577,9 @@ export default function AccountManagement() {
                 </div>
               </div>
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+              </div>
+
+              <div className="shrink-0 flex justify-end gap-2 px-6 py-4 bg-slate-50 border-t border-slate-200">
                 <button
                   type="button"
                   onClick={() => setIsCreateModalOpen(false)}
@@ -1598,9 +1601,9 @@ export default function AccountManagement() {
 
       {/* MODAL 2: EDIT ACCOUNT */}
       {editingAccount && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full border border-slate-200 overflow-hidden my-8">
-            <div className="bg-gradient-to-r from-blue-700 to-indigo-700 p-5 text-white flex items-center justify-between">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-3 sm:p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full border border-slate-200 max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="shrink-0 bg-gradient-to-r from-blue-700 to-indigo-700 p-5 text-white flex items-center justify-between">
               <div>
                 <h3 className="font-black text-base">CHỈNH SỬA THÔNG TIN TÀI KHOẢN</h3>
                 <p className="text-xs text-blue-100">{editingAccount.fullName} ({editingAccount.username})</p>
@@ -1613,7 +1616,8 @@ export default function AccountManagement() {
               </button>
             </div>
 
-            <form onSubmit={handleEditSubmit} className="p-6 space-y-4 text-xs font-semibold">
+            <form onSubmit={handleEditSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden text-xs font-semibold">
+              <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-6 space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-slate-700 font-bold mb-1">Họ và tên *</label>
@@ -1687,7 +1691,9 @@ export default function AccountManagement() {
                 </div>
               </div>
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+              </div>
+
+              <div className="shrink-0 flex justify-end gap-2 px-6 py-4 bg-slate-50 border-t border-slate-200">
                 <button
                   type="button"
                   onClick={() => setEditingAccount(null)}
@@ -1709,29 +1715,31 @@ export default function AccountManagement() {
 
       {/* MODAL 3: RESET PASSWORD */}
       {resetPassModalAccount && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-sm w-full border border-slate-200 p-6 space-y-4">
-            <div className="flex items-center gap-2.5 text-blue-600">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-3 sm:p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-sm w-full border border-slate-200 max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="shrink-0 flex items-center gap-2.5 text-blue-600 px-6 pt-6 pb-3">
               <Key size={22} />
               <h3 className="font-extrabold text-base text-slate-900">Đặt lại mật khẩu</h3>
             </div>
-            <p className="text-xs text-slate-600">
-              Đang đặt lại mật khẩu cho tài khoản: <strong className="text-slate-900">{resetPassModalAccount.username}</strong> ({resetPassModalAccount.fullName})
-            </p>
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar px-6 py-2 space-y-4">
+              <p className="text-xs text-slate-600">
+                Đang đặt lại mật khẩu cho tài khoản: <strong className="text-slate-900">{resetPassModalAccount.username}</strong> ({resetPassModalAccount.fullName})
+              </p>
 
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Mật khẩu mới</label>
-              <input
-                type="text"
-                value={newPasswordInput}
-                onChange={(e) => setNewPasswordInput(e.target.value)}
-                placeholder="Nhập mật khẩu mới..."
-                className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-mono font-bold focus:ring-2 focus:ring-blue-500"
-              />
-              <p className="text-[10px] text-slate-500 mt-1">Gợi ý: Dùng mật khẩu dễ nhớ như 123456 hoặc ngày sinh.</p>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Mật khẩu mới</label>
+                <input
+                  type="text"
+                  value={newPasswordInput}
+                  onChange={(e) => setNewPasswordInput(e.target.value)}
+                  placeholder="Nhập mật khẩu mới..."
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-mono font-bold focus:ring-2 focus:ring-blue-500"
+                />
+                <p className="text-[10px] text-slate-500 mt-1">Gợi ý: Dùng mật khẩu dễ nhớ như 123456 hoặc ngày sinh.</p>
+              </div>
             </div>
 
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="shrink-0 flex justify-end gap-2 px-6 py-4 bg-slate-50 border-t border-slate-100">
               <button
                 type="button"
                 onClick={() => setResetPassModalAccount(null)}
@@ -1753,28 +1761,30 @@ export default function AccountManagement() {
 
       {/* MODAL 4: LOCK ACCOUNT */}
       {lockModalAccount && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-sm w-full border border-slate-200 p-6 space-y-4">
-            <div className="flex items-center gap-2.5 text-amber-600">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-3 sm:p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-sm w-full border border-slate-200 max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="shrink-0 flex items-center gap-2.5 text-amber-600 px-6 pt-6 pb-3">
               <Lock size={22} />
               <h3 className="font-extrabold text-base text-slate-900">Khóa tài khoản</h3>
             </div>
-            <p className="text-xs text-slate-600">
-              Bạn có chắc chắn muốn khóa tài khoản <strong className="text-slate-900">{lockModalAccount.username}</strong>? Người dùng sẽ không thể đăng nhập sau khi bị khóa.
-            </p>
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar px-6 py-2 space-y-4">
+              <p className="text-xs text-slate-600">
+                Bạn có chắc chắn muốn khóa tài khoản <strong className="text-slate-900">{lockModalAccount.username}</strong>? Người dùng sẽ không thể đăng nhập sau khi bị khóa.
+              </p>
 
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Lý do khóa (tùy chọn):</label>
-              <input
-                type="text"
-                value={lockReasonInput}
-                onChange={(e) => setLockReasonInput(e.target.value)}
-                placeholder="VD: Nghỉ phép dài hạn, bảo mật..."
-                className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-amber-500"
-              />
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Lý do khóa (tùy chọn):</label>
+                <input
+                  type="text"
+                  value={lockReasonInput}
+                  onChange={(e) => setLockReasonInput(e.target.value)}
+                  placeholder="VD: Nghỉ phép dài hạn, bảo mật..."
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-amber-500"
+                />
+              </div>
             </div>
 
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="shrink-0 flex justify-end gap-2 px-6 py-4 bg-slate-50 border-t border-slate-100">
               <button
                 type="button"
                 onClick={() => setLockModalAccount(null)}
@@ -1796,28 +1806,30 @@ export default function AccountManagement() {
 
       {/* MODAL 5: DEACTIVATE ACCOUNT */}
       {deactivateModalAccount && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-sm w-full border border-slate-200 p-6 space-y-4">
-            <div className="flex items-center gap-2.5 text-rose-600">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-3 sm:p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-sm w-full border border-slate-200 max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="shrink-0 flex items-center gap-2.5 text-rose-600 px-6 pt-6 pb-3">
               <UserX size={22} />
               <h3 className="font-extrabold text-base text-slate-900">Vô hiệu hóa tài khoản</h3>
             </div>
-            <p className="text-xs text-slate-600">
-              Vô hiệu hóa tài khoản <strong className="text-slate-900">{deactivateModalAccount.username}</strong> ({deactivateModalAccount.fullName}) do chuyển công tác hoặc nghỉ việc.
-            </p>
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar px-6 py-2 space-y-4">
+              <p className="text-xs text-slate-600">
+                Vô hiệu hóa tài khoản <strong className="text-slate-900">{deactivateModalAccount.username}</strong> ({deactivateModalAccount.fullName}) do chuyển công tác hoặc nghỉ việc.
+              </p>
 
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Lý do vô hiệu hóa:</label>
-              <input
-                type="text"
-                value={deactivateReasonInput}
-                onChange={(e) => setDeactivateReasonInput(e.target.value)}
-                placeholder="VD: Chuyển công tác sang THPT Văn Chấn"
-                className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-rose-500"
-              />
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Lý do vô hiệu hóa:</label>
+                <input
+                  type="text"
+                  value={deactivateReasonInput}
+                  onChange={(e) => setDeactivateReasonInput(e.target.value)}
+                  placeholder="VD: Chuyển công tác sang THPT Văn Chấn"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-rose-500"
+                />
+              </div>
             </div>
 
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="shrink-0 flex justify-end gap-2 px-6 py-4 bg-slate-50 border-t border-slate-100">
               <button
                 type="button"
                 onClick={() => setDeactivateModalAccount(null)}
@@ -1839,9 +1851,9 @@ export default function AccountManagement() {
 
       {/* MODAL 6: COPY PERMISSIONS */}
       {isCopyModalOpen && copyTargetAccount && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-            <div className="bg-gradient-to-r from-indigo-700 to-purple-700 p-5 text-white flex items-center justify-between">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-3 sm:p-4">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full border border-slate-200 max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+            <div className="shrink-0 bg-gradient-to-r from-indigo-700 to-purple-700 p-5 text-white flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <div className="p-2 bg-white/15 rounded-xl">
                   <Copy size={18} />
@@ -1860,7 +1872,7 @@ export default function AccountManagement() {
               </button>
             </div>
 
-            <div className="p-6 space-y-4 text-xs font-semibold">
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-6 space-y-4 text-xs font-semibold">
               <div className="p-3 bg-indigo-50 border border-indigo-200 rounded-xl text-indigo-900">
                 <p className="font-bold">Tài khoản đích nhận quyền:</p>
                 <p className="text-sm font-black text-indigo-950 mt-0.5">
@@ -1894,24 +1906,24 @@ export default function AccountManagement() {
                   Lưu ý: Toàn bộ quyền trên {VISIBLE_SYSTEM_MODULES.length} module và 7 cấp hành động của tài khoản nguồn sẽ được ghi đè sang tài khoản đích và lưu trực tiếp lên cơ sở dữ liệu Firestore.
                 </p>
               </div>
+            </div>
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setIsCopyModalOpen(false)}
-                  className="px-4 py-2 border border-slate-300 text-slate-700 rounded-xl hover:bg-slate-50 font-bold transition-colors cursor-pointer"
-                >
-                  Hủy
-                </button>
-                <button
-                  type="button"
-                  disabled={isSavingMatrix || !copySourceAccountId}
-                  onClick={handleConfirmCopyPermissions}
-                  className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-black shadow-md transition-all flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
-                >
-                  {isSavingMatrix ? "Đang sao chép..." : "Xác nhận sao chép quyền"}
-                </button>
-              </div>
+            <div className="shrink-0 flex items-center justify-end gap-2 px-6 py-4 bg-slate-50 border-t border-slate-100 text-xs">
+              <button
+                type="button"
+                onClick={() => setIsCopyModalOpen(false)}
+                className="px-4 py-2 border border-slate-300 text-slate-700 rounded-xl hover:bg-slate-50 font-bold transition-colors cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                disabled={isSavingMatrix || !copySourceAccountId}
+                onClick={handleConfirmCopyPermissions}
+                className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-black shadow-md transition-all flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+              >
+                {isSavingMatrix ? "Đang sao chép..." : "Xác nhận sao chép quyền"}
+              </button>
             </div>
           </div>
         </div>
@@ -1919,9 +1931,9 @@ export default function AccountManagement() {
 
       {/* MODAL 7: DELETE ACCOUNT CONFIRMATION */}
       {deleteModalAccount && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-            <div className="bg-gradient-to-r from-rose-600 to-red-700 p-5 text-white flex items-center justify-between">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-3 sm:p-4">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full border border-slate-200 max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+            <div className="shrink-0 bg-gradient-to-r from-rose-600 to-red-700 p-5 text-white flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <div className="p-2 bg-white/15 rounded-xl">
                   <Trash2 size={18} />
@@ -1940,7 +1952,7 @@ export default function AccountManagement() {
               </button>
             </div>
 
-            <div className="p-6 space-y-4 text-xs font-semibold">
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-6 space-y-4 text-xs font-semibold">
               <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-rose-950">
                 <p className="text-slate-600 font-medium">Bạn có chắc chắn muốn xóa vĩnh viễn tài khoản sau:</p>
                 <p className="text-sm font-black text-rose-900 mt-1">
@@ -1957,25 +1969,25 @@ export default function AccountManagement() {
                 </p>
                 Toàn bộ dữ liệu tài khoản, phân quyền riêng và lịch sử liên quan sẽ bị xóa khỏi hệ thống. Hãy cân nhắc kỹ trước khi xác nhận.
               </div>
+            </div>
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
-                <button
-                  type="button"
-                  disabled={isDeletingAccount}
-                  onClick={() => setDeleteModalAccount(null)}
-                  className="px-4 py-2 border border-slate-300 text-slate-700 rounded-xl hover:bg-slate-50 font-bold transition-colors cursor-pointer disabled:opacity-50"
-                >
-                  Hủy bỏ
-                </button>
-                <button
-                  type="button"
-                  disabled={isDeletingAccount}
-                  onClick={handleDeleteAccountConfirm}
-                  className="px-5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-black shadow-md transition-all flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
-                >
-                  {isDeletingAccount ? "Đang xóa..." : "Xác nhận xóa tài khoản"}
-                </button>
-              </div>
+            <div className="shrink-0 flex items-center justify-end gap-2 px-6 py-4 bg-slate-50 border-t border-slate-100 text-xs">
+              <button
+                type="button"
+                disabled={isDeletingAccount}
+                onClick={() => setDeleteModalAccount(null)}
+                className="px-4 py-2 border border-slate-300 text-slate-700 rounded-xl hover:bg-slate-50 font-bold transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Hủy bỏ
+              </button>
+              <button
+                type="button"
+                disabled={isDeletingAccount}
+                onClick={handleDeleteAccountConfirm}
+                className="px-5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-black shadow-md transition-all flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+              >
+                {isDeletingAccount ? "Đang xóa..." : "Xác nhận xóa tài khoản"}
+              </button>
             </div>
           </div>
         </div>

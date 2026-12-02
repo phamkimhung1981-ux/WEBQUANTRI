@@ -134,10 +134,10 @@ export default function BonusPointModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4 overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-200 my-8">
+    <div className="fixed inset-0 z-[1100] flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-3 sm:p-4">
+      <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-200">
         {/* Header */}
-        <div className="bg-gradient-to-r from-emerald-600 to-teal-600 text-white p-5 flex items-center justify-between">
+        <div className="bg-gradient-to-r from-emerald-600 to-teal-600 text-white p-5 flex items-center justify-between shrink-0">
           <div>
             <h2 className="text-lg font-bold flex items-center gap-2">
               <Star size={22} className="text-amber-300 fill-amber-300" />
@@ -153,7 +153,8 @@ export default function BonusPointModal({
           </button>
         </div>
 
-        <form onSubmit={handleSave} className="p-6 space-y-4">
+        <form onSubmit={handleSave} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+          <div className="p-6 space-y-4 flex-1 min-h-0 overflow-y-auto custom-scrollbar">
           {errorMsg && (
             <div className="bg-rose-50 border border-rose-200 text-rose-700 text-xs p-3 rounded-xl flex items-center gap-2 font-medium">
               <AlertCircle size={16} className="shrink-0" />
@@ -298,7 +299,8 @@ export default function BonusPointModal({
             />
           </div>
 
-          <div className="pt-2 flex items-center justify-end gap-3 border-t border-slate-200">
+          </div>
+          <div className="px-6 py-4 bg-slate-50 flex items-center justify-end gap-3 border-t border-slate-200 shrink-0">
             <button
               type="button"
               onClick={onClose}

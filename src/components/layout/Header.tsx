@@ -161,7 +161,7 @@ export default function Header({ onMenuClick, isDashboard }: HeaderProps) {
     <>
       <header 
         id="app-main-header"
-        className="main-header sticky top-0 z-[200] h-[60px] w-full bg-white/80 backdrop-blur-md border-b border-white/60 shadow-sm px-4 sm:px-6 lg:px-8 transition-all duration-300 flex items-center justify-between"
+        className="main-header sticky top-0 z-[45] h-[60px] w-full bg-white/80 backdrop-blur-md border-b border-white/60 shadow-sm px-4 sm:px-6 lg:px-8 transition-all duration-300 flex items-center justify-between"
       >
         {/* BÊN TRÁI: LOGO & TÊN TRƯỜNG */}
         <div className="flex items-center gap-3 shrink-0">
@@ -397,9 +397,9 @@ export default function Header({ onMenuClick, isDashboard }: HeaderProps) {
 
       {/* Change Password Modal */}
       {isChangePassModalOpen && (
-        <div className="fixed inset-0 z-500 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-            <div className="bg-gradient-to-r from-blue-700 to-indigo-700 p-5 text-white flex items-center justify-between">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full max-h-[90vh] flex flex-col border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+            <div className="shrink-0 bg-gradient-to-r from-blue-700 to-indigo-700 p-5 text-white flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <div className="p-2 bg-white/15 rounded-xl">
                   <KeyRound size={18} />
@@ -418,7 +418,8 @@ export default function Header({ onMenuClick, isDashboard }: HeaderProps) {
               </button>
             </div>
 
-            <form onSubmit={handleChangePassword} className="p-6 space-y-3.5 text-xs font-semibold">
+            <form onSubmit={handleChangePassword} className="flex flex-col flex-1 min-h-0 overflow-hidden text-xs font-semibold">
+              <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-6 space-y-3.5">
               {cpError && (
                 <div className="bg-rose-50 border border-rose-200 text-rose-700 px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-2">
                   <AlertCircle size={15} className="shrink-0 text-rose-600" />
@@ -489,7 +490,9 @@ export default function Header({ onMenuClick, isDashboard }: HeaderProps) {
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+              </div>
+
+              <div className="shrink-0 flex items-center justify-end gap-2 px-6 py-4 bg-slate-50 border-t border-slate-100">
                 <button
                   type="button"
                   onClick={() => setIsChangePassModalOpen(false)}

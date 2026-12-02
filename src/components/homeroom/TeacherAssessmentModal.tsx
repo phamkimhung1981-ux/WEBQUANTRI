@@ -518,8 +518,8 @@ export default function TeacherAssessmentModal({
   const isAllSelected = classStudents.length > 0 && selectedStudentIds.length === classStudents.length;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/65 backdrop-blur-sm p-2 sm:p-4 overflow-y-auto animate-in fade-in duration-150">
-      <div className="bg-white rounded-3xl shadow-2xl max-w-4xl w-full overflow-hidden border border-slate-200 my-2 max-h-[95vh] flex flex-col">
+    <div className="fixed inset-0 z-[1100] flex items-center justify-center bg-slate-900/65 backdrop-blur-sm p-3 sm:p-4 animate-in fade-in duration-150">
+      <div className="bg-white rounded-3xl shadow-2xl max-w-4xl w-full overflow-hidden border border-slate-200 max-h-[90vh] flex flex-col">
         
         {/* MODAL HEADER */}
         <div className="bg-gradient-to-r from-[#123B78] via-[#1457D9] to-[#123B78] p-4 sm:p-5 text-white flex items-center justify-between shrink-0 shadow-md">
@@ -592,7 +592,7 @@ export default function TeacherAssessmentModal({
         </div>
 
         {/* MODAL BODY */}
-        <div className="overflow-y-auto flex-1 p-4 sm:p-6 space-y-5 bg-slate-50/60">
+        <div className="overflow-y-auto custom-scrollbar flex-1 min-h-0 p-4 sm:p-6 space-y-5 bg-slate-50/60">
 
           {/* Error Message */}
           {errorMsg && (
@@ -1040,8 +1040,8 @@ export default function TeacherAssessmentModal({
 
       {/* SECTION 10: XÁC NHẬN TRƯỚC KHI GHI NHẬN HÀNG LOẠT (CONFIRMATION MODAL) */}
       {showConfirmModal && (
-        <div className="fixed inset-0 z-60 bg-slate-900/75 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-100">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 border border-slate-200 shadow-2xl space-y-4">
+        <div className="fixed inset-0 z-[1200] bg-slate-900/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-100">
+          <div className="bg-white rounded-3xl max-w-md w-full max-h-[90vh] overflow-y-auto custom-scrollbar p-6 border border-slate-200 shadow-2xl space-y-4">
             <div className="text-center space-y-2">
               <div className="w-12 h-12 bg-blue-100 text-blue-700 rounded-2xl flex items-center justify-center mx-auto">
                 <Save size={24} />

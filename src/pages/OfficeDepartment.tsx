@@ -985,9 +985,9 @@ export default function OfficeDepartment() {
 
       {/* MODAL GIAO NHIỆM VỤ MỚI */}
       {isTaskModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-xl overflow-hidden">
-            <div className="p-5 bg-gradient-to-r from-blue-900 to-indigo-900 text-white flex items-center justify-between">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
+          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="shrink-0 p-5 bg-gradient-to-r from-blue-900 to-indigo-900 text-white flex items-center justify-between">
               <h3 className="font-extrabold text-base flex items-center gap-2">
                 <CheckSquare size={18} />
                 {editingTask ? 'CẬP NHẬT NHIỆM VỤ TỔ VĂN PHÒNG' : 'GIAO NHIỆM VỤ MỚI TỔ VĂN PHÒNG'}
@@ -1000,7 +1000,8 @@ export default function OfficeDepartment() {
               </button>
             </div>
 
-            <form onSubmit={handleSaveTaskSubmit} className="p-6 space-y-4 text-xs font-semibold">
+            <form onSubmit={handleSaveTaskSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden text-xs font-semibold">
+              <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-6 space-y-4">
               <div className="space-y-1">
                 <label className="text-slate-700 font-bold">Tên nhiệm vụ / Công việc <span className="text-rose-600">*</span></label>
                 <textarea
@@ -1130,7 +1131,9 @@ export default function OfficeDepartment() {
                 />
               </div>
 
-              <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-200">
+              </div>
+
+              <div className="shrink-0 flex justify-end gap-2.5 px-6 py-4 bg-slate-50 border-t border-slate-200">
                 <button
                   type="button"
                   onClick={() => setIsTaskModalOpen(false)}
@@ -1152,9 +1155,9 @@ export default function OfficeDepartment() {
 
       {/* MODAL THÊM CÔNG VĂN VĂN BẢN */}
       {isDocModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden">
-            <div className="p-5 bg-gradient-to-r from-blue-900 to-indigo-900 text-white flex items-center justify-between">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
+          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="shrink-0 p-5 bg-gradient-to-r from-blue-900 to-indigo-900 text-white flex items-center justify-between">
               <h3 className="font-extrabold text-base flex items-center gap-2">
                 <FileText size={18} />
                 TIẾP NHẬN / SỔ CÔNG VĂN VĂN BẢN
@@ -1167,7 +1170,8 @@ export default function OfficeDepartment() {
               </button>
             </div>
 
-            <form onSubmit={handleSaveDocSubmit} className="p-6 space-y-4 text-xs font-semibold">
+            <form onSubmit={handleSaveDocSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden text-xs font-semibold">
+              <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-6 space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="text-slate-700 font-bold">Số / Ký hiệu văn bản <span className="text-rose-600">*</span></label>
@@ -1259,7 +1263,9 @@ export default function OfficeDepartment() {
                 </div>
               </div>
 
-              <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-200">
+              </div>
+
+              <div className="shrink-0 flex justify-end gap-2.5 px-6 py-4 bg-slate-50 border-t border-slate-200">
                 <button
                   type="button"
                   onClick={() => setIsDocModalOpen(false)}
@@ -1281,9 +1287,9 @@ export default function OfficeDepartment() {
 
       {/* MODAL THÊM / SỬA NHÂN VIÊN TỔ VĂN PHÒNG */}
       {isStaffModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden">
-            <div className="p-5 bg-gradient-to-r from-blue-900 to-indigo-900 text-white flex items-center justify-between">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
+          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="shrink-0 p-5 bg-gradient-to-r from-blue-900 to-indigo-900 text-white flex items-center justify-between">
               <h3 className="font-extrabold text-base flex items-center gap-2">
                 <Users size={18} />
                 {editingStaff ? 'CẬP NHẬT THÔNG TIN NHÂN VIÊN' : 'THÊM NHÂN VIÊN MỚI TỔ VĂN PHÒNG'}
@@ -1296,7 +1302,8 @@ export default function OfficeDepartment() {
               </button>
             </div>
 
-            <form onSubmit={handleSaveStaffSubmit} className="p-6 space-y-4 text-xs font-semibold">
+            <form onSubmit={handleSaveStaffSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden text-xs font-semibold">
+              <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-6 space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="text-slate-700 font-bold">Mã nhân viên <span className="text-rose-600">*</span></label>
@@ -1406,7 +1413,9 @@ export default function OfficeDepartment() {
                 </div>
               </div>
 
-              <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-200">
+              </div>
+
+              <div className="shrink-0 flex justify-end gap-2.5 px-6 py-4 bg-slate-50 border-t border-slate-200">
                 <button
                   type="button"
                   onClick={() => setIsStaffModalOpen(false)}
@@ -1428,9 +1437,9 @@ export default function OfficeDepartment() {
 
       {/* Modal: Xác nhận xóa nhân viên Tổ Văn phòng */}
       {deletingStaff && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-          <div className="bg-white rounded-2xl p-6 max-w-sm w-full shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150 text-xs">
-            <div className="text-center space-y-4">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm">
+          <div className="bg-white rounded-2xl max-w-sm w-full shadow-2xl border border-slate-200 max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150 text-xs">
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-6 text-center space-y-4">
               <div className="w-12 h-12 bg-rose-100 text-rose-600 rounded-full flex items-center justify-center mx-auto shadow-inner">
                 <Trash2 size={24} />
               </div>
@@ -1442,24 +1451,24 @@ export default function OfficeDepartment() {
                   Bạn có chắc chắn muốn xóa hồ sơ nhân viên <strong className="text-slate-900">{deletingStaff.name}</strong> ({deletingStaff.code || 'NV'}) khỏi Tổ Văn phòng?
                 </p>
               </div>
-              <div className="flex gap-2.5 pt-2">
-                <button
-                  type="button"
-                  disabled={isDeletingStaff}
-                  onClick={() => setDeletingStaff(null)}
-                  className="flex-1 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs transition-colors cursor-pointer disabled:opacity-50"
-                >
-                  Hủy bỏ
-                </button>
-                <button
-                  type="button"
-                  disabled={isDeletingStaff}
-                  onClick={handleDeleteStaff}
-                  className="flex-1 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl text-xs shadow-md transition-colors cursor-pointer flex items-center justify-center gap-1 disabled:opacity-50"
-                >
-                  {isDeletingStaff ? 'Đang xóa...' : 'Xác nhận xóa'}
-                </button>
-              </div>
+            </div>
+            <div className="shrink-0 flex gap-2.5 px-6 py-4 bg-slate-50 border-t border-slate-100">
+              <button
+                type="button"
+                disabled={isDeletingStaff}
+                onClick={() => setDeletingStaff(null)}
+                className="flex-1 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Hủy bỏ
+              </button>
+              <button
+                type="button"
+                disabled={isDeletingStaff}
+                onClick={handleDeleteStaff}
+                className="flex-1 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl text-xs shadow-md transition-colors cursor-pointer flex items-center justify-center gap-1 disabled:opacity-50"
+              >
+                {isDeletingStaff ? 'Đang xóa...' : 'Xác nhận xóa'}
+              </button>
             </div>
           </div>
         </div>

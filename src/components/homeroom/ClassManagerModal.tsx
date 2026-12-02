@@ -338,15 +338,15 @@ export default function ClassManagerModal({
   );
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-[#FAFBFD] rounded-3xl max-w-4xl w-full shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-200 my-4 relative flex flex-col max-h-[90vh]">
+    <div className="fixed inset-0 z-[1100] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+      <div className="bg-[#FAFBFD] rounded-3xl max-w-4xl w-full shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-200 relative flex flex-col max-h-[90vh]">
         
         {/* ================================================= */}
         {/* CUSTOM CONFIRMATION OVERLAY (SOFT & PERM DELETE)  */}
         {/* ================================================= */}
         {classToDelete && (
-          <div className="absolute inset-0 bg-slate-900/80 backdrop-blur-sm z-[70] flex items-center justify-center p-6">
-            <div className="bg-white rounded-3xl max-w-md w-full p-6 border border-slate-200 shadow-2xl animate-in fade-in zoom-in-95 duration-150 space-y-4">
+          <div className="absolute inset-0 bg-slate-900/80 backdrop-blur-sm z-[70] flex items-center justify-center p-4 sm:p-6">
+            <div className="bg-white rounded-3xl max-w-md w-full max-h-[85vh] overflow-y-auto custom-scrollbar p-6 border border-slate-200 shadow-2xl animate-in fade-in zoom-in-95 duration-150 space-y-4">
               <div className="text-center space-y-3">
                 <div className="w-14 h-14 bg-rose-100 rounded-full flex items-center justify-center mx-auto text-rose-600 shadow-sm">
                   <ShieldAlert size={28} />
@@ -407,7 +407,7 @@ export default function ClassManagerModal({
         {/* ================================================= */}
         {isAddModalOpen && (
           <div className="absolute inset-0 bg-slate-900/70 backdrop-blur-sm z-[60] flex items-center justify-center p-4">
-            <div className="bg-white rounded-3xl max-w-lg w-full p-6 border border-slate-200 shadow-2xl animate-in fade-in zoom-in-95 duration-200 overflow-visible relative">
+            <div className="bg-white rounded-3xl max-w-lg w-full max-h-[85vh] overflow-y-auto custom-scrollbar p-6 border border-slate-200 shadow-2xl animate-in fade-in zoom-in-95 duration-200 relative">
               <div className="flex items-center justify-between pb-4 border-b border-slate-100">
                 <div className="flex items-center gap-2 text-blue-700">
                   <div className="p-2 bg-blue-50 rounded-xl">
@@ -602,7 +602,7 @@ export default function ClassManagerModal({
         {/* ================================================= */}
         {editingClass && (
           <div className="absolute inset-0 bg-slate-900/70 backdrop-blur-sm z-[60] flex items-center justify-center p-4">
-            <div className="bg-white rounded-3xl max-w-lg w-full p-6 border border-slate-200 shadow-2xl animate-in fade-in zoom-in-95 duration-200 overflow-visible relative">
+            <div className="bg-white rounded-3xl max-w-lg w-full max-h-[85vh] overflow-y-auto custom-scrollbar p-6 border border-slate-200 shadow-2xl animate-in fade-in zoom-in-95 duration-200 relative">
               <div className="flex items-center justify-between pb-4 border-b border-slate-100">
                 <div className="flex items-center gap-2 text-[#123B78]">
                   <div className="p-2 bg-slate-100 rounded-xl">
@@ -795,7 +795,7 @@ export default function ClassManagerModal({
         {/* ================================================= */}
 
         {/* 1. Modal Header (Navy Blue) */}
-        <div className="bg-gradient-to-r from-[#123B78] to-[#1457D9] px-6 py-4.5 text-white flex items-center justify-between shadow-md">
+        <div className="bg-gradient-to-r from-[#123B78] to-[#1457D9] px-6 py-4.5 text-white flex items-center justify-between shadow-md shrink-0">
           <div className="flex items-center gap-3">
             <div className="p-2.5 bg-white/10 rounded-xl backdrop-blur-md border border-white/10">
               <School size={22} className="text-blue-200" />
@@ -813,7 +813,7 @@ export default function ClassManagerModal({
           </button>
         </div>
 
-        <div className="p-6 flex-1 overflow-y-auto space-y-6">
+        <div className="p-6 flex-1 min-h-0 overflow-y-auto custom-scrollbar space-y-6">
           <div className="flex items-center">
             <BackButton onClick={onClose} />
           </div>
@@ -1040,7 +1040,7 @@ export default function ClassManagerModal({
         </div>
 
         {/* Footer (Slate grey background with close button) */}
-        <div className="bg-slate-50 px-6 py-4 border-t border-slate-200 flex items-center justify-end">
+        <div className="bg-slate-50 px-6 py-4 border-t border-slate-200 flex items-center justify-end shrink-0">
           <button
             onClick={onClose}
             className="px-5 py-2.5 bg-slate-800 hover:bg-slate-900 text-white font-black text-xs rounded-xl shadow-md hover:shadow-lg transition-all"

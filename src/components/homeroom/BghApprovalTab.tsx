@@ -1041,8 +1041,8 @@ export default function BghApprovalTab({
       {/* MODAL 1: BGH REVIEW CHI TIẾT DANH SÁCH HỌC SINH CỦA LỚP & DUYỆT BẢNG       */}
       {/* ========================================================================= */}
       {reviewClass && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 overflow-y-auto animate-in fade-in duration-150">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-5xl w-full overflow-hidden border border-slate-200 my-6 flex flex-col max-h-[90vh]">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-3 sm:p-4 animate-in fade-in duration-150">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-5xl w-full overflow-hidden border border-slate-200 flex flex-col max-h-[90vh]">
             {/* Header */}
             <div className="bg-gradient-to-r from-slate-900 via-blue-900 to-indigo-900 text-white p-5 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-3">
@@ -1068,7 +1068,7 @@ export default function BghApprovalTab({
             </div>
 
             {/* Body */}
-            <div className="p-6 space-y-4 overflow-y-auto flex-1 text-xs">
+            <div className="p-6 space-y-4 overflow-y-auto custom-scrollbar flex-1 min-h-0 text-xs">
               {/* Summary Stats of this class */}
               {(() => {
                 const targetSummary = classRatingSummaries.find(s => s.classInfo.id === reviewClass.id);
@@ -1341,9 +1341,9 @@ export default function BghApprovalTab({
       {/* MODAL 2: BGH ĐIỀU CHỈNH XẾP LOẠI RIÊNG CHO HỌC SINH                      */}
       {/* ========================================================================= */}
       {adjustStudentModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 animate-in fade-in duration-150">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200 p-6 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+        <div className="fixed inset-0 z-[1200] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-3 sm:p-4 animate-in fade-in duration-150">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full max-h-[90vh] flex flex-col overflow-hidden border border-slate-200">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 shrink-0">
               <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
                 <Edit3 size={18} className="text-blue-600" />
                 <span>BGH Điều chỉnh Xếp loại Học sinh</span>
@@ -1357,7 +1357,7 @@ export default function BghApprovalTab({
               </button>
             </div>
 
-            <div className="space-y-3 text-xs">
+            <div className="p-6 space-y-3 text-xs flex-1 min-h-0 overflow-y-auto custom-scrollbar">
               <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-1">
                 <div>Học sinh: <strong className="text-slate-900 font-bold">{adjustStudentModal.student.name} ({adjustStudentModal.student.code})</strong></div>
                 <div>Lớp: <strong className="text-blue-900 font-bold">{adjustStudentModal.student.className}</strong></div>
@@ -1407,7 +1407,7 @@ export default function BghApprovalTab({
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
+            <div className="flex items-center justify-end gap-2.5 px-6 py-4 border-t border-slate-100 bg-slate-50 shrink-0">
               <button
                 type="button"
                 onClick={() => setAdjustStudentModal(null)}
@@ -1432,9 +1432,9 @@ export default function BghApprovalTab({
       {/* MODAL 3: BGH QUICK APPROVE HOẶC YÊU CẦU SỬA CHO LỚP                       */}
       {/* ========================================================================= */}
       {quickClassAction && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 animate-in fade-in duration-150">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200 p-6 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-3 sm:p-4 animate-in fade-in duration-150">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full max-h-[90vh] flex flex-col overflow-hidden border border-slate-200">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 shrink-0">
               <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
                 {quickClassAction.action === 'approve' ? (
                   <>
@@ -1457,7 +1457,7 @@ export default function BghApprovalTab({
               </button>
             </div>
 
-            <div className="space-y-3 text-xs">
+            <div className="p-6 space-y-3 text-xs flex-1 min-h-0 overflow-y-auto custom-scrollbar">
               <p className="text-slate-600">
                 {quickClassAction.action === 'approve'
                   ? `Xác nhận phê duyệt kết quả xếp loại rèn luyện cho lớp ${quickClassAction.completion.className} (${quickClassAction.completion.month} • ${quickClassAction.completion.schoolYear}).`
@@ -1483,7 +1483,7 @@ export default function BghApprovalTab({
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
+            <div className="flex items-center justify-end gap-2.5 px-6 py-4 border-t border-slate-100 bg-slate-50 shrink-0">
               <button
                 type="button"
                 onClick={() => setQuickClassAction(null)}
@@ -1519,9 +1519,9 @@ export default function BghApprovalTab({
       {/* MODAL 4: MINH CHỨNG VI PHẠM                                               */}
       {/* ========================================================================= */}
       {activeEvidenceUrl && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in">
-          <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-4 animate-in fade-in">
+          <div className="bg-white rounded-2xl max-w-xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 shrink-0">
               <h3 className="font-bold text-base text-slate-900 flex items-center gap-2">
                 <ExternalLink size={18} className="text-blue-600" />
                 <span>Minh chứng vi phạm đính kèm</span>
@@ -1534,30 +1534,32 @@ export default function BghApprovalTab({
               </button>
             </div>
 
-            <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 flex flex-col items-center justify-center min-h-[200px]">
-              {activeEvidenceUrl.match(/\.(jpeg|jpg|gif|png|webp)/i) ? (
-                <img 
-                  src={activeEvidenceUrl} 
-                  alt="Minh chứng vi phạm" 
-                  className="max-h-[350px] object-contain rounded-lg shadow-md"
-                />
-              ) : (
-                <div className="text-center space-y-3">
-                  <FileText size={48} className="text-slate-400 mx-auto" />
-                  <p className="text-xs text-slate-600 font-medium">Tệp đính kèm: {activeEvidenceUrl}</p>
-                  <a
-                    href={activeEvidenceUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-block px-4 py-2 bg-blue-600 text-white font-bold text-xs rounded-xl shadow-md"
-                  >
-                    Mở liên kết file minh chứng ↗
-                  </a>
-                </div>
-              )}
+            <div className="p-6 flex-1 min-h-0 overflow-y-auto custom-scrollbar">
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 flex flex-col items-center justify-center min-h-[200px]">
+                {activeEvidenceUrl.match(/\.(jpeg|jpg|gif|png|webp)/i) ? (
+                  <img 
+                    src={activeEvidenceUrl} 
+                    alt="Minh chứng vi phạm" 
+                    className="max-h-[55vh] object-contain rounded-lg shadow-md"
+                  />
+                ) : (
+                  <div className="text-center space-y-3">
+                    <FileText size={48} className="text-slate-400 mx-auto" />
+                    <p className="text-xs text-slate-600 font-medium">Tệp đính kèm: {activeEvidenceUrl}</p>
+                    <a
+                      href={activeEvidenceUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-block px-4 py-2 bg-blue-600 text-white font-bold text-xs rounded-xl shadow-md"
+                    >
+                      Mở liên kết file minh chứng ↗
+                    </a>
+                  </div>
+                )}
+              </div>
             </div>
 
-            <div className="flex justify-end pt-2">
+            <div className="flex justify-end px-6 py-4 border-t border-slate-100 bg-slate-50 shrink-0">
               <button
                 onClick={() => setActiveEvidenceUrl(null)}
                 className="px-4 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl"
@@ -1573,9 +1575,9 @@ export default function BghApprovalTab({
       {/* MODAL 5: ĐIỀU CHỈNH VI PHẠM                                               */}
       {/* ========================================================================= */}
       {adjustModalRecord && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-4 animate-in fade-in">
+          <div className="bg-white rounded-2xl max-w-md w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 shrink-0">
               <h3 className="font-bold text-base text-slate-900 flex items-center gap-2">
                 <Edit3 size={18} className="text-blue-600" />
                 <span>Ban Giám hiệu Điều chỉnh Vi phạm</span>
@@ -1588,7 +1590,7 @@ export default function BghApprovalTab({
               </button>
             </div>
 
-            <div className="space-y-3 text-xs">
+            <div className="p-6 space-y-3 text-xs flex-1 min-h-0 overflow-y-auto custom-scrollbar">
               <p className="text-slate-700">
                 Học sinh: <strong className="text-slate-900 font-bold">{adjustModalRecord.studentName} ({adjustModalRecord.className})</strong>
               </p>
@@ -1626,7 +1628,7 @@ export default function BghApprovalTab({
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
+            <div className="flex items-center justify-end gap-3 px-6 py-4 border-t border-slate-100 bg-slate-50 shrink-0">
               <button
                 type="button"
                 onClick={() => setAdjustModalRecord(null)}

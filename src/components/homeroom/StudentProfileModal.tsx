@@ -194,19 +194,19 @@ export default function StudentProfileModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-200 my-6">
+    <div className="fixed inset-0 z-[1100] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-3 sm:p-4">
+      <div className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-200">
         
         {/* Toast */}
         {toastMessage && (
-          <div className="fixed top-6 right-6 z-[70] bg-emerald-600 text-white px-5 py-3 rounded-xl shadow-2xl flex items-center gap-2 font-bold text-xs animate-in slide-in-from-top border border-emerald-400">
+          <div className="fixed top-6 right-6 z-[1300] bg-emerald-600 text-white px-5 py-3 rounded-xl shadow-2xl flex items-center gap-2 font-bold text-xs animate-in slide-in-from-top border border-emerald-400">
             <CheckCircle2 size={16} />
             <span>{toastMessage}</span>
           </div>
         )}
 
         {/* Header */}
-        <div className="bg-gradient-to-r from-[#123B78] to-[#1457D9] text-white p-6 relative">
+        <div className="bg-gradient-to-r from-[#123B78] to-[#1457D9] text-white p-6 relative shrink-0">
           <button
             onClick={onClose}
             className="absolute top-4 right-4 text-white/80 hover:text-white bg-white/10 hover:bg-white/20 p-2 rounded-xl transition-colors cursor-pointer"
@@ -254,7 +254,7 @@ export default function StudentProfileModal({
         </div>
 
         {/* Info & Conduct Summary Cards */}
-        <div className="p-6 space-y-6 max-h-[75vh] overflow-y-auto">
+        <div className="p-6 space-y-6 flex-1 min-h-0 overflow-y-auto custom-scrollbar">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-center">
               <span className="text-xs text-slate-500 font-medium block mb-1">Điểm ban đầu</span>
@@ -585,9 +585,9 @@ export default function StudentProfileModal({
 
         {/* Modal chỉnh sửa ghi nhận (Requirement 10) */}
         {editingRecord && (
-          <div className="fixed inset-0 z-[60] bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl max-w-md w-full p-5 border border-slate-200 shadow-2xl animate-in zoom-in-95 duration-150 text-xs space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+          <div className="fixed inset-0 z-[1200] bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+            <div className="bg-white rounded-2xl max-w-md w-full max-h-[90vh] flex flex-col overflow-hidden border border-slate-200 shadow-2xl animate-in zoom-in-95 duration-150 text-xs">
+              <div className="flex items-center justify-between border-b border-slate-100 p-5 pb-3 shrink-0">
                 <h4 className="text-sm font-bold text-slate-800 flex items-center gap-2">
                   <Edit2 size={16} className="text-blue-600" />
                   SỬA GHI NHẬN {editingRecord.recordType === 'TICH_CUC' ? 'TÍCH CỰC' : 'NỀN NẾP'}
@@ -600,6 +600,7 @@ export default function StudentProfileModal({
                   <X size={16} />
                 </button>
               </div>
+              <div className="p-5 space-y-4 flex-1 min-h-0 overflow-y-auto custom-scrollbar">
 
               {/* Thông tin học sinh cố định */}
               <div className="bg-blue-50/70 border border-blue-200 rounded-xl p-3 text-slate-700 space-y-1">
@@ -683,8 +684,9 @@ export default function StudentProfileModal({
                 />
               </div>
 
+              </div>
               {/* Nút hành động */}
-              <div className="flex gap-2 pt-2 border-t border-slate-100">
+              <div className="flex gap-2 p-4 border-t border-slate-100 bg-slate-50 shrink-0">
                 <button
                   type="button"
                   onClick={() => setEditingRecord(null)}
@@ -708,8 +710,8 @@ export default function StudentProfileModal({
 
         {/* Modal xác nhận xóa ghi nhận (Requirement 10) */}
         {recordToDelete && (
-          <div className="fixed inset-0 z-[60] bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl max-w-sm w-full p-5 border border-slate-200 shadow-2xl animate-in zoom-in-95 duration-150 text-xs text-center space-y-4">
+          <div className="fixed inset-0 z-[1200] bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+            <div className="bg-white rounded-2xl max-w-sm w-full max-h-[90vh] overflow-y-auto custom-scrollbar p-5 border border-slate-200 shadow-2xl animate-in zoom-in-95 duration-150 text-xs text-center space-y-4">
               <div className="w-12 h-12 bg-rose-100 text-rose-600 rounded-full flex items-center justify-center mx-auto">
                 <Trash2 size={24} />
               </div>
@@ -751,7 +753,7 @@ export default function StudentProfileModal({
         )}
 
         {/* Footer */}
-        <div className="bg-slate-50 px-6 py-4 border-t border-slate-200 flex justify-end">
+        <div className="bg-slate-50 px-6 py-4 border-t border-slate-200 flex justify-end shrink-0">
           <button
             onClick={onClose}
             className="px-5 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 font-semibold text-sm rounded-xl transition-colors cursor-pointer"

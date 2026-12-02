@@ -153,13 +153,13 @@ export default function ManagerLeaveView({ activeTab }: { activeTab: string }) {
       )}
 
       {approveConfirmLeave && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-          <div className="bg-white/95 backdrop-blur-2xl rounded-[24px] shadow-2xl border border-white/50 w-full max-w-md overflow-hidden flex flex-col">
-            <div className="px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm">
+          <div className="bg-white/95 backdrop-blur-2xl rounded-[24px] shadow-2xl border border-white/50 w-full max-w-md max-h-[90vh] overflow-hidden flex flex-col">
+            <div className="shrink-0 px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50">
               <h3 className="text-lg font-bold text-slate-900">Xác nhận duyệt đơn nghỉ</h3>
               <button onClick={() => setApproveConfirmLeave(null)} className="text-slate-400 hover:text-slate-600 bg-white p-1 rounded-full shadow-sm"><X size={20} /></button>
             </div>
-            <div className="p-6">
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-6">
               <p className="text-sm text-slate-600 mb-4">
                 Bạn có chắc chắn muốn duyệt đơn xin nghỉ của giáo viên <strong>{getTeacherName(approveConfirmLeave.teacherId, approveConfirmLeave)}</strong>?
               </p>
@@ -171,19 +171,19 @@ export default function ManagerLeaveView({ activeTab }: { activeTab: string }) {
               <p className="text-xs text-amber-600 font-semibold">
                 * Hệ thống sẽ tự động đồng bộ và sinh bản ghi chấm công (Nghỉ phép/Nghỉ ốm v.v.) vào lịch chấm công của giáo viên tương ứng.
               </p>
-              <div className="mt-6 flex justify-end gap-3">
-                <button onClick={() => setApproveConfirmLeave(null)} className="px-5 py-2 text-sm font-bold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors">Hủy</button>
-                <button 
-                  onClick={() => {
-                    const l = approveConfirmLeave;
-                    setApproveConfirmLeave(null);
-                    handleApprove(l);
-                  }} 
-                  className="px-5 py-2 text-sm font-bold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 shadow-md shadow-emerald-500/20 transition-colors"
-                >
-                  Xác nhận duyệt
-                </button>
-              </div>
+            </div>
+            <div className="shrink-0 px-6 py-4 border-t border-slate-100 bg-slate-50 flex justify-end gap-3">
+              <button onClick={() => setApproveConfirmLeave(null)} className="px-5 py-2 text-sm font-bold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors">Hủy</button>
+              <button 
+                onClick={() => {
+                  const l = approveConfirmLeave;
+                  setApproveConfirmLeave(null);
+                  handleApprove(l);
+                }} 
+                className="px-5 py-2 text-sm font-bold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 shadow-md shadow-emerald-500/20 transition-colors"
+              >
+                Xác nhận duyệt
+              </button>
             </div>
           </div>
         </div>
@@ -347,13 +347,13 @@ export default function ManagerLeaveView({ activeTab }: { activeTab: string }) {
       )}
 
       {rejectId && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-          <div className="bg-white/95 backdrop-blur-2xl rounded-[24px] shadow-2xl border border-white/50 w-full max-w-md overflow-hidden flex flex-col">
-            <div className="px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm">
+          <div className="bg-white/95 backdrop-blur-2xl rounded-[24px] shadow-2xl border border-white/50 w-full max-w-md max-h-[90vh] overflow-hidden flex flex-col">
+            <div className="shrink-0 px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50">
               <h3 className="text-lg font-bold text-slate-900">Từ chối đơn nghỉ</h3>
               <button onClick={() => setRejectId(null)} className="text-slate-400 hover:text-slate-600 bg-white p-1 rounded-full shadow-sm"><X size={20} /></button>
             </div>
-            <div className="p-6">
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-6">
               <label className="block text-sm font-semibold text-slate-700 mb-2">Lý do từ chối *</label>
               <textarea 
                 rows={4}
@@ -362,18 +362,18 @@ export default function ManagerLeaveView({ activeTab }: { activeTab: string }) {
                 className="w-full px-4 py-3 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-rose-500 focus:border-rose-500 transition-all"
                 placeholder="Vui lòng nhập lý do từ chối đơn này..."
               ></textarea>
-              <div className="mt-6 flex justify-end gap-3">
-                <button onClick={() => setRejectId(null)} className="px-6 py-2.5 text-sm font-bold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 shadow-sm transition-colors">HỦY</button>
-                <button onClick={() => handleReject(rejectId)} className="px-6 py-2.5 text-sm font-bold text-white bg-rose-600 rounded-lg hover:bg-rose-700 shadow-sm shadow-rose-500/30 transition-colors">XÁC NHẬN TỪ CHỐI</button>
-              </div>
+            </div>
+            <div className="shrink-0 px-6 py-4 border-t border-slate-100 bg-slate-50 flex justify-end gap-3">
+              <button onClick={() => setRejectId(null)} className="px-6 py-2.5 text-sm font-bold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 shadow-sm transition-colors">HỦY</button>
+              <button onClick={() => handleReject(rejectId)} className="px-6 py-2.5 text-sm font-bold text-white bg-rose-600 rounded-lg hover:bg-rose-700 shadow-sm shadow-rose-500/30 transition-colors">XÁC NHẬN TỪ CHỐI</button>
             </div>
           </div>
         </div>
       )}
       {viewingLeave && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-          <div className="bg-white/95 backdrop-blur-2xl rounded-[24px] shadow-2xl border border-white/50 w-full max-w-md overflow-hidden flex flex-col">
-            <div className="px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50">
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm">
+          <div className="bg-white/95 backdrop-blur-2xl rounded-[24px] shadow-2xl border border-white/50 w-full max-w-md max-h-[90vh] overflow-hidden flex flex-col">
+            <div className="shrink-0 px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50">
               <h3 className="text-base font-bold text-slate-900">CHI TIẾT ĐƠN ĐĂNG KÝ NGHỈ</h3>
               <button
                 type="button"
@@ -384,7 +384,7 @@ export default function ManagerLeaveView({ activeTab }: { activeTab: string }) {
               </button>
             </div>
 
-            <div className="p-6 space-y-4 text-sm">
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-6 space-y-4 text-sm">
               <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl flex items-center gap-3">
                 <div className="w-11 h-11 rounded-full bg-blue-600 text-white font-bold flex items-center justify-center text-sm shadow-sm">
                   {((getTeacherName(viewingLeave.teacherId, viewingLeave) || 'C')).charAt(0).toUpperCase()}
@@ -445,7 +445,7 @@ export default function ManagerLeaveView({ activeTab }: { activeTab: string }) {
               </div>
             </div>
 
-            <div className="p-4 border-t border-slate-100 bg-slate-50 flex justify-end gap-2">
+            <div className="shrink-0 p-4 border-t border-slate-100 bg-slate-50 flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setViewingLeave(null)}
