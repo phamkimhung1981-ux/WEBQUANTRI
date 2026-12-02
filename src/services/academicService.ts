@@ -194,7 +194,7 @@ export const academicService = {
     classes: ClassInfo[],
     records: StudentAcademicRecord[]
   ): ClassAcademicSummary[] {
-    return classes.map(cls => {
+    const summaries = classes.map(cls => {
       const classRecs = records.filter(r => r.classId === cls.id || r.className === cls.name);
       const totalStudents = Math.max(cls.totalStudents || 40, classRecs.length);
 
@@ -227,5 +227,12 @@ export const academicService = {
         classAvgScore
       };
     });
+
+    summaries.sort((a, b) => {
+      if (b.classAvgScore !== a.classAvgScore) return b.classAvgScore - a.classAvgScore;
+      return a.className.localeCompare(b.className, 'vi', { numeric: true });
+    });
+
+    return summaries;
   }
 };

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react';
 import {
   GraduationCap,
   BookOpen,
@@ -73,16 +73,52 @@ interface TableNumberInputProps {
 
 const TableNumberInput: React.FC<TableNumberInputProps> = ({ value, disabled, className, onChange }) => {
   const [localVal, setLocalVal] = useState<string>(String(value ?? 0));
+  const inputRef = useRef<HTMLInputElement>(null);
+  const pendingFocusRestoreRef = useRef<{ selStart: number | null; selEnd: number | null; at: number } | null>(null);
+  const skipNextSelectRef = useRef<boolean>(false);
 
   useEffect(() => {
     setLocalVal(String(value ?? 0));
   }, [value]);
 
+  useLayoutEffect(() => {
+    const pending = pendingFocusRestoreRef.current;
+    if (!pending) return;
+    pendingFocusRestoreRef.current = null;
+
+    const el = inputRef.current;
+    if (!el || disabled || Date.now() - pending.at > 500) return;
+
+    if (document.activeElement !== el) {
+      skipNextSelectRef.current = true;
+      el.focus({ preventScroll: true });
+      if (pending.selStart !== null && pending.selEnd !== null) {
+        try {
+          el.setSelectionRange(pending.selStart, pending.selEnd);
+        } catch {
+          // Ignore selection error on unsupported input types
+        }
+      }
+      el.scrollIntoView({ block: 'nearest' });
+    }
+  });
+
+  const handleFocus = (e: React.FocusEvent<HTMLInputElement>) => {
+    if (skipNextSelectRef.current) {
+      skipNextSelectRef.current = false;
+      return;
+    }
+    e.target.select();
+  };
+
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const raw = e.target.value.replace(/[^0-9]/g, '');
+    const selStart = e.target.selectionStart;
+    const selEnd = e.target.selectionEnd;
     setLocalVal(raw);
     const parsed = raw === '' ? 0 : parseInt(raw, 10);
     if (!isNaN(parsed) && parsed >= 0 && parsed !== (value ?? 0)) {
+      pendingFocusRestoreRef.current = { selStart, selEnd, at: Date.now() };
       onChange(parsed);
     }
   };
@@ -98,12 +134,13 @@ const TableNumberInput: React.FC<TableNumberInputProps> = ({ value, disabled, cl
 
   return (
     <input
+      ref={inputRef}
       type="text"
       inputMode="numeric"
       pattern="[0-9]*"
       value={localVal}
       disabled={disabled}
-      onFocus={e => e.target.select()}
+      onFocus={handleFocus}
       onChange={handleChange}
       onBlur={handleBlur}
       className={className}
@@ -246,9 +283,14 @@ export default function AcademicTrackingPage() {
   // Config Modal State
   const [isConfigModalOpen, setIsConfigModalOpen] = useState<boolean>(false);
   const [showScoreBreakdown, setShowScoreBreakdown] = useState<boolean>(true);
-  const [sortMode, setSortMode] = useState<'className' | 'rank'>('className');
+  const [sortMode, setSortMode] = useState<'className' | 'rank'>('rank');
   const [isTestModalOpen, setIsTestModalOpen] = useState<boolean>(false);
   const [formConfig, setFormConfig] = useState<AcademicEmulationConfig>(DEFAULT_EMULATION_CONFIG);
+
+  // Ensure switching week or school year always displays ranked high-to-low order by default
+  useEffect(() => {
+    setSortMode('rank');
+  }, [selectedWeek, selectedYear]);
 
   const allWeeks = useMemo(() => getAllWeeksInYear(selectedYear), [selectedYear]);
 
@@ -415,23 +457,51 @@ export default function AcademicTrackingPage() {
     };
   }, [students, records, classes]);
 
+  const getRecordTotalScore = useCallback((r: ClassAcademicEmulationRecord): number => {
+    if (r.totalScore !== undefined && r.totalScore !== null && r.totalScore !== ('' as any)) {
+      const parsed = Number(r.totalScore);
+      if (Number.isFinite(parsed)) return parsed;
+    }
+    const bonus = Number(r.bonusPoints ?? 0);
+    const deduction = Number(r.deductionPoints ?? 0);
+    const fallback = bonus - deduction;
+    return Number.isFinite(fallback) ? fallback : 0;
+  }, []);
+
+  const weeklyRankMap = useMemo(() => {
+    const ranked = [...emulationRecords].sort((a, b) => {
+      const scoreA = getRecordTotalScore(a);
+      const scoreB = getRecordTotalScore(b);
+      if (scoreB !== scoreA) return scoreB - scoreA;
+      return a.className.localeCompare(b.className, 'vi', { numeric: true });
+    });
+    const map = new Map<string, number>();
+    let prevScore: number | null = null;
+    let prevRank = 1;
+    ranked.forEach((rec, idx) => {
+      const score = getRecordTotalScore(rec);
+      const rank = idx > 0 && prevScore !== null && score === prevScore ? prevRank : idx + 1;
+      map.set(rec.classId, rank);
+      prevScore = score;
+      prevRank = rank;
+    });
+    return map;
+  }, [emulationRecords, getRecordTotalScore]);
+
   const sortedEmulationRecords = useMemo(() => {
     const list = [...emulationRecords];
     if (sortMode === 'rank') {
       list.sort((a, b) => {
-        const scoreA = a.totalScore ?? 0;
-        const scoreB = b.totalScore ?? 0;
+        const scoreA = getRecordTotalScore(a);
+        const scoreB = getRecordTotalScore(b);
         if (scoreB !== scoreA) return scoreB - scoreA;
-        const bonusA = a.bonusPoints ?? 0;
-        const bonusB = b.bonusPoints ?? 0;
-        if (bonusB !== bonusA) return bonusB - bonusA;
         return a.className.localeCompare(b.className, 'vi', { numeric: true });
       });
     } else {
       list.sort((a, b) => a.className.localeCompare(b.className, 'vi', { numeric: true }));
     }
     return list;
-  }, [emulationRecords, sortMode]);
+  }, [emulationRecords, sortMode, getRecordTotalScore]);
 
   const isWeekLocked = useMemo(() => {
     return emulationConfig.lockedWeeks?.includes(selectedWeek) ?? false;
@@ -999,13 +1069,14 @@ export default function AcademicTrackingPage() {
   };
 
   const handleExportEmulationExcel = () => {
-    let csv = "\uFEFFSTT,Lớp,Giờ Tốt,Giờ Khá (-1đ),Giờ Tb (-3đ),Giờ Yếu (-5đ),Ngày học tốt (+10đ),Tuần học tốt (+20đ),Điểm tốt 8-10 (+2đ),Điểm kém <5 (-2đ),Mất trật tự truy bài (-1đ),Điểm thưởng các phong trào,Chi tiết phong trào được thưởng,Điểm cộng tổng,Điểm trừ tổng,Tổng điểm thi đua,Xếp loại\n";
+    let csv = "\uFEFFSTT,Lớp,Giờ Tốt,Giờ Khá (-1đ),Giờ Tb (-3đ),Giờ Yếu (-5đ),Ngày học tốt (+10đ),Tuần học tốt (+20đ),Điểm tốt 8-10 (+2đ),Điểm kém <5 (-2đ),Mất trật tự truy bài (-1đ),Điểm thưởng các phong trào,Chi tiết phong trào được thưởng,Điểm cộng tổng,Điểm trừ tổng,Tổng điểm đạt được,Xếp loại,Thứ hạng\n";
     sortedEmulationRecords.forEach((r, idx) => {
       const movementDetailStr = formatClassMovementDetailsPlain(
         r.classId,
         selectedWeek,
         r.movementBonusPoints || 0
       );
+      const rank = weeklyRankMap.get(r.classId) ?? idx + 1;
       csv += [
         escapeCsvCell(idx + 1),
         escapeCsvCell(r.className),
@@ -1022,8 +1093,9 @@ export default function AcademicTrackingPage() {
         escapeCsvCell(movementDetailStr),
         escapeCsvCell(`+${r.bonusPoints || 0}`),
         escapeCsvCell(`-${r.deductionPoints || 0}`),
-        escapeCsvCell(r.totalScore ?? 0),
-        escapeCsvCell(r.classification || 'Đạt')
+        escapeCsvCell(getRecordTotalScore(r)),
+        escapeCsvCell(r.classification || 'Đạt'),
+        escapeCsvCell(`Hạng ${rank}`)
       ].join(',') + '\n';
     });
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -1036,7 +1108,9 @@ export default function AcademicTrackingPage() {
   };
 
   const handleExportEmulationWord = () => {
-    const tableRows = sortedEmulationRecords.map((r, idx) => `
+    const tableRows = sortedEmulationRecords.map((r, idx) => {
+      const rank = weeklyRankMap.get(r.classId) ?? idx + 1;
+      return `
       <tr>
         <td style="text-align:center;">${idx + 1}</td>
         <td style="text-align:center; font-weight:bold;">${escapeHtmlText(r.className)}</td>
@@ -1052,10 +1126,12 @@ export default function AcademicTrackingPage() {
         <td style="text-align:center; font-weight:bold; color:#b45309;">${(r.movementBonusPoints || 0) > 0 ? `+${r.movementBonusPoints}` : '0'}</td>
         <td style="text-align:center; font-weight:bold; color:#047857;">+${r.bonusPoints || 0}</td>
         <td style="text-align:center; font-weight:bold; color:#b91c1c;">-${r.deductionPoints || 0}</td>
-        <td style="text-align:center; font-weight:bold; font-size:14px; color:#1e3a8a;">${r.totalScore ?? 0}</td>
+        <td style="text-align:center; font-weight:bold; font-size:14px; color:#1e3a8a;">${getRecordTotalScore(r)}</td>
         <td style="text-align:center; font-weight:bold;">${escapeHtmlText(r.classification || 'Đạt')}</td>
+        <td style="text-align:center; font-weight:bold; color:#b45309;">Hạng ${rank}</td>
       </tr>
-    `).join('');
+    `;
+    }).join('');
 
     // Build detailed movement bonus appendix rows for Word report
     const movementAppendixRows: string[] = [];
@@ -1153,6 +1229,7 @@ export default function AcademicTrackingPage() {
               <th rowspan="2">Điểm trừ</th>
               <th rowspan="2">Tổng điểm đạt được</th>
               <th rowspan="2">Xếp loại</th>
+              <th rowspan="2">Thứ hạng</th>
             </tr>
             <tr>
               <th>Tốt</th>
@@ -1926,7 +2003,8 @@ export default function AcademicTrackingPage() {
                     <div className="text-[10px] font-medium text-rose-800 normal-case">(Giờ Khá, TB, Yếu; Điểm &lt; 5; Trùy bài)</div>
                   </th>
                   <th rowSpan={2} className="sticky top-0 z-30 bg-amber-100 py-3 px-3 border-r border-slate-300 min-w-[100px] text-amber-950">Tổng điểm đạt được</th>
-                  <th rowSpan={2} className="sticky top-0 z-30 bg-slate-100 py-3 px-3 min-w-[90px]">Xếp loại</th>
+                  <th rowSpan={2} className="sticky top-0 z-30 bg-slate-100 py-3 px-3 border-r border-slate-300 min-w-[90px]">Xếp loại</th>
+                  <th rowSpan={2} className="sticky top-0 z-30 bg-slate-100 py-3 px-2.5 min-w-[88px]">Thứ hạng</th>
                 </tr>
                 <tr className="bg-blue-50/50 text-blue-950 font-bold text-[11px] border-b-2 border-slate-300">
                   <th className="sticky top-[41px] z-30 bg-blue-50 py-2 px-1 border-r border-slate-300 min-w-[56px]">Tốt</th>
@@ -1938,7 +2016,7 @@ export default function AcademicTrackingPage() {
               <tbody className="divide-y divide-slate-300 bg-white">
                 {sortedEmulationRecords.length === 0 ? (
                   <tr>
-                    <td colSpan={16} className="py-12 text-center text-slate-400 italic">
+                    <td colSpan={17} className="py-12 text-center text-slate-400 italic">
                       Chưa có dữ liệu thi đua cho tuần này.
                     </td>
                   </tr>
@@ -2195,10 +2273,10 @@ export default function AcademicTrackingPage() {
                       </td>
                       {/* Tổng điểm đạt được */}
                       <td className="py-2.5 px-3 border-r border-slate-300 font-black text-blue-900 bg-amber-50/40 text-base">
-                        {r.totalScore ?? 0} đ
+                        {getRecordTotalScore(r)} đ
                       </td>
                       {/* Xếp loại */}
-                      <td className="py-2.5 px-3 font-bold">
+                      <td className="py-2.5 px-3 border-r border-slate-300 font-bold">
                         <span className={`px-2.5 py-1 rounded-full text-xs font-black inline-block ${
                           r.classification === 'Tốt' ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' :
                           r.classification === 'Khá' ? 'bg-blue-100 text-blue-800 border border-blue-300' :
@@ -2207,6 +2285,38 @@ export default function AcademicTrackingPage() {
                         }`}>
                           {r.classification || 'Đạt'}
                         </span>
+                      </td>
+                      {/* Thứ hạng */}
+                      <td className="py-2.5 px-2 font-black">
+                        {(() => {
+                          const rank = weeklyRankMap.get(r.classId) ?? idx + 1;
+                          if (rank === 1) {
+                            return (
+                              <span className="px-2 py-0.5 rounded-full text-xs font-black bg-amber-400 text-slate-950 shadow-xs inline-flex items-center gap-1 whitespace-nowrap">
+                                🥇 Hạng 1
+                              </span>
+                            );
+                          }
+                          if (rank === 2) {
+                            return (
+                              <span className="px-2 py-0.5 rounded-full text-xs font-black bg-slate-300 text-slate-900 inline-flex items-center gap-1 whitespace-nowrap">
+                                🥈 Hạng 2
+                              </span>
+                            );
+                          }
+                          if (rank === 3) {
+                            return (
+                              <span className="px-2 py-0.5 rounded-full text-xs font-black bg-amber-200 text-amber-950 inline-flex items-center gap-1 whitespace-nowrap">
+                                🥉 Hạng 3
+                              </span>
+                            );
+                          }
+                          return (
+                            <span className="text-slate-600 font-bold text-xs whitespace-nowrap">
+                              Hạng {rank}
+                            </span>
+                          );
+                        })()}
                       </td>
                     </tr>
                   ))

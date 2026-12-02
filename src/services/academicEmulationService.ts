@@ -991,9 +991,7 @@ export const academicEmulationService = {
 
     summaries.sort((a, b) => {
       if (b.averageScore !== a.averageScore) return b.averageScore - a.averageScore;
-      if (b.totalBonusPoints !== a.totalBonusPoints) return b.totalBonusPoints - a.totalBonusPoints;
-      if (b.totalGoodLessons !== a.totalGoodLessons) return b.totalGoodLessons - a.totalGoodLessons;
-      return a.className.localeCompare(b.className);
+      return a.className.localeCompare(b.className, 'vi', { numeric: true });
     });
 
     summaries.forEach((s, idx, arr) => {
