@@ -32,7 +32,8 @@ import {
   Megaphone,
   RotateCcw,
   ListOrdered,
-  X
+  X,
+  Edit3
 } from 'lucide-react';
 import {
   ClassInfo,
@@ -92,6 +93,7 @@ import ResetConductModal from '../components/homeroom/ResetConductModal';
 import TeacherAssessmentModal from '../components/homeroom/TeacherAssessmentModal';
 import BulkGoodAssessmentModal from '../components/homeroom/BulkGoodAssessmentModal';
 import EvaluationRatingConfigModal from '../components/homeroom/EvaluationRatingConfigModal';
+import EditClassInfoModal from '../components/homeroom/EditClassInfoModal';
 import { usePermission } from '../hooks/usePermission';
 
 export default function Homeroom() {
@@ -103,7 +105,9 @@ export default function Homeroom() {
     canApprove, 
     canExport, 
     canLock, 
-    isAdmin: isSystemAdmin 
+    isAdmin: isSystemAdmin,
+    isBGH: isPermissionBgh,
+    roleGroup
   } = usePermission();
 
   const moduleCanCreate = canCreate('homeroom');
@@ -115,6 +119,15 @@ export default function Homeroom() {
 
   const isAdmin = isSystemAdmin || user?.id === 'admin' || user?.role === 'admin' || user?.role === 'BGH' || (user?.position || '').toLowerCase().includes('hiệu trưởng');
   const isBgh = isAdmin || user?.role?.toUpperCase() === 'BGH';
+  const canEditClassInfo = Boolean(
+    isSystemAdmin ||
+    isPermissionBgh ||
+    roleGroup === 'ADMIN' ||
+    roleGroup === 'BGH' ||
+    user?.id === 'admin' ||
+    user?.role === 'admin' ||
+    user?.role === 'BGH'
+  );
   const { teachers } = useAppContext();
 
   // State loaded from Firestore
@@ -228,6 +241,7 @@ export default function Homeroom() {
   const [ratingConfigs, setRatingConfigs] = useState<EvaluationRatingConfig[]>([]);
   const [ratingHistory, setRatingHistory] = useState<EvaluationRatingConfigHistory[]>([]);
   const [isClassManagerOpen, setIsClassManagerOpen] = useState(false);
+  const [isEditClassInfoOpen, setIsEditClassInfoOpen] = useState(false);
   const [isStudentManagerOpen, setIsStudentManagerOpen] = useState(false);
   const [studentManagerInitialTab, setStudentManagerInitialTab] = useState<'single' | 'excel' | 'list'>('excel');
 
@@ -365,9 +379,16 @@ export default function Homeroom() {
     return false;
   };
 
-  // Dynamic real count calculation for any class
-  const getClassStudentCount = (cls: ClassInfo) => {
-    return students.filter(s => isStudentOfClass(s, cls)).length;
+  // Dynamic real count calculation for any class (respects edited cls.totalStudents when saved)
+  const getClassStudentCount = (cls: ClassInfo | null | undefined) => {
+    if (!cls) return 0;
+    const rosterCount = students.filter(s => isStudentOfClass(s, cls)).length;
+    if (typeof cls.totalStudents === 'number' && !Number.isNaN(cls.totalStudents) && cls.totalStudents >= 0) {
+      if (cls.classInfoUpdatedAt || cls.totalStudents > 0 || rosterCount === 0) {
+        return cls.totalStudents;
+      }
+    }
+    return rosterCount;
   };
 
   // Derived students for selected class & search & Vietnamese given-name sort
@@ -512,7 +533,46 @@ export default function Homeroom() {
 
   // Homeroom assignment teacher
   const currentAssignment = assignments.find(a => a.classId === selectedClass?.id && a.status === 'active');
-  const homeroomTeacherName = selectedClass?.homeroomTeacherName || currentAssignment?.teacherName || 'Chưa phân công';
+  const homeroomTeacherName = selectedClass?.classInfoUpdatedAt
+    ? (selectedClass.homeroomTeacherName?.trim() || 'Chưa phân công')
+    : (selectedClass?.homeroomTeacherName?.trim() || currentAssignment?.teacherName?.trim() || 'Chưa phân công');
+
+  const handleSaveClassBasicInfo = async (payload: {
+    classId: string;
+    homeroomTeacherId: string;
+    homeroomTeacherName: string;
+    totalStudents: number;
+    note?: string;
+  }) => {
+    if (!canEditClassInfo) {
+      throw new Error('Chỉ Quản trị hệ thống và Ban Giám hiệu được phép chỉnh sửa thông tin lớp.');
+    }
+    const result = await homeroomService.updateClassBasicInfo(
+      {
+        ...payload,
+        schoolYear: selectedSchoolYear
+      },
+      {
+        uid: user?.id,
+        id: user?.id,
+        name: user?.name,
+        role: user?.role,
+        roleGroup,
+        position: user?.position
+      }
+    );
+
+    setClasses(prev =>
+      prev
+        .map(c => (c.id === result.updatedClass.id ? result.updatedClass : c))
+        .sort((a, b) => a.name.localeCompare(b.name))
+    );
+    setIsEditClassInfoOpen(false);
+    setAssessmentToast(
+      `Đã cập nhật thông tin lớp ${result.updatedClass.name}: GVCN ${result.updatedClass.homeroomTeacherName || 'Chưa phân công'}, sĩ số ${result.updatedClass.totalStudents} học sinh.`
+    );
+    setTimeout(() => setAssessmentToast(''), 5000);
+  };
 
   // Permission check for teacher assessment (GVCN of this class or BGH)
   const isCurrentClassHomeroomTeacher = Boolean(
@@ -1214,10 +1274,33 @@ export default function Homeroom() {
             </div>
           </div>
 
-          {/* Teacher Badge */}
-          <div className="text-xs bg-slate-100 text-slate-700 px-3 py-1.5 rounded-xl font-medium flex items-center gap-1.5 border border-slate-200">
-            <span>GVCN Lớp <strong>{selectedClass?.name}</strong>:</span>
-            <strong className="text-blue-700">{homeroomTeacherName}</strong>
+          {/* Class Info Badges & Edit Button */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="text-xs bg-slate-100 text-slate-700 px-3 py-1.5 rounded-xl font-medium flex flex-wrap items-center gap-2 border border-slate-200">
+              <span>
+                Lớp chủ nhiệm: <strong className="text-slate-900">{selectedClass?.name || '—'}</strong>
+              </span>
+              <span className="text-slate-300">|</span>
+              <span>
+                GVCN: <strong className="text-blue-700">{homeroomTeacherName}</strong>
+              </span>
+              <span className="text-slate-300">|</span>
+              <span>
+                Sĩ số: <strong className="text-emerald-700">{selectedClass ? getClassStudentCount(selectedClass) : 0} học sinh</strong>
+              </span>
+            </div>
+
+            {canEditClassInfo && selectedClass && (
+              <button
+                type="button"
+                onClick={() => setIsEditClassInfoOpen(true)}
+                className="px-3.5 py-1.5 bg-[#1457D9] hover:bg-[#123B78] text-white text-xs font-black rounded-xl shadow-sm transition-all flex items-center gap-1.5 cursor-pointer"
+                title="Chỉnh sửa giáo viên chủ nhiệm và sĩ số học sinh của lớp"
+              >
+                <Edit3 size={14} />
+                <span>SỬA THÔNG TIN LỚP</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -2901,6 +2984,18 @@ export default function Homeroom() {
             setSelectedClassId(remaining.length > 0 ? remaining[0].id : '');
           }
         }}
+      />
+
+      <EditClassInfoModal
+        isOpen={isEditClassInfoOpen}
+        onClose={() => setIsEditClassInfoOpen(false)}
+        targetClass={selectedClass}
+        schoolYear={selectedSchoolYear}
+        currentHomeroomTeacherName={homeroomTeacherName}
+        currentDisplayedStudentCount={selectedClass ? getClassStudentCount(selectedClass) : 0}
+        rosterStudentCount={students.filter(s => isStudentOfClass(s, selectedClass)).length}
+        teachers={teachers}
+        onSave={handleSaveClassBasicInfo}
       />
 
       <StudentManagerModal

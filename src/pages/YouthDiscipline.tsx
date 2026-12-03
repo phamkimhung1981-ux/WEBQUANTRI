@@ -792,11 +792,6 @@ export default function YouthDisciplinePage() {
   const getHomeroomTeacherName = (cls: ClassInfo | null | undefined, year: string = selectedYear): string => {
     if (!cls) return 'Chưa phân công';
 
-    // Special check for 12I
-    if (cls.name?.toUpperCase() === '12I' || cls.id === 'class_12i' || cls.id?.toLowerCase() === '12i') {
-      return 'Hà Thị Thúy';
-    }
-
     // 1. Direct homeroomTeacherName on ClassInfo
     if (cls.homeroomTeacherName && cls.homeroomTeacherName.trim() && cls.homeroomTeacherName.trim() !== '—') {
       return cls.homeroomTeacherName.trim();
@@ -808,6 +803,11 @@ export default function YouthDisciplinePage() {
       if (foundTeacher) {
         return foundTeacher.name || (foundTeacher as any).fullName || '';
       }
+    }
+
+    // Respect explicit unassignment if class info was manually updated
+    if (cls.classInfoUpdatedAt && cls.homeroomTeacherName === '') {
+      return 'Chưa phân công';
     }
 
     const normClsName = cls.name ? cls.name.replace(/[^a-zA-Z0-9]/g, '').toLowerCase() : '';
@@ -863,6 +863,11 @@ export default function YouthDisciplinePage() {
         if (teacher) return teacher.name || (teacher as any).fullName || '';
         if ((foundWork as any).teacherName) return (foundWork as any).teacherName;
       }
+    }
+
+    // Legacy fallback for 12I if no explicit GVCN was set anywhere
+    if (cls.name?.toUpperCase() === '12I' || cls.id === 'class_12i' || cls.id?.toLowerCase() === '12i') {
+      return 'Hà Thị Thúy';
     }
 
     return 'Chưa phân công';

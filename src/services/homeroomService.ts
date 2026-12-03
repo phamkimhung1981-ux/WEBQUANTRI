@@ -2,6 +2,7 @@ import {
   collection,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   setDoc,
   updateDoc,
@@ -16,6 +17,7 @@ import { safeLocalStorageSet } from '../utils/envUtils';
 import {
   canAttemptFirestoreRead,
   createCachedSubscriptionChannel,
+  invalidateFirestoreCache,
   isQuotaExceededError,
   recordFirestoreRead,
   recordFirestoreWrite,
@@ -24,6 +26,7 @@ import {
 } from '../utils/firestoreQuotaManager';
 import {
   ClassInfo,
+  HomeroomClassEditLog,
   Student,
   HomeroomAssignment,
   ConductCategory,
@@ -101,6 +104,32 @@ const safeStorage = {
 export function normalizeYear(yearStr?: string): string {
   if (!yearStr) return '2026-2027';
   return yearStr.replace(/[–—−]/g, '-').trim();
+}
+
+export interface HomeroomEditActor {
+  uid?: string;
+  id?: string;
+  name?: string;
+  role?: string;
+  roleGroup?: string;
+  position?: string;
+}
+
+export function canActorEditClassInfo(actor?: HomeroomEditActor | null): boolean {
+  if (!actor) return false;
+  const rg = String(actor.roleGroup || '').trim().toUpperCase();
+  const role = String(actor.role || '').trim().toUpperCase();
+  const uid = String(actor.uid || actor.id || '').trim().toLowerCase();
+  const pos = String(actor.position || '').trim().toLowerCase();
+
+  return (
+    rg === 'ADMIN' ||
+    rg === 'BGH' ||
+    role === 'ADMIN' ||
+    role === 'BGH' ||
+    uid === 'admin' ||
+    pos.includes('hiệu trưởng')
+  );
 }
 
 let isQuotaExceededState = false;
@@ -1311,7 +1340,39 @@ export const homeroomService = {
 
   async updateClass(id: string, updates: Partial<ClassInfo>) {
     try {
-      await updateDoc(doc(db, 'classes', id), sanitize(updates));
+      const cachedClasses =
+        classesChannel.getSnapshot() ||
+        safeStorage.getItem<ClassInfo[]>(HOMEROOM_CACHE_KEYS.CLASSES) ||
+        DEFAULT_CLASSES;
+      const existingClass = cachedClasses.find(c => c.id === id);
+
+      // Ensure Firestore classes collection doesn't collapse to 1 doc if it was previously unseeded
+      const existingSnap = await getDocs(query(collection(db, 'classes'), limit(2)));
+      if (existingSnap.empty && cachedClasses.length > 0) {
+        const seedBatch = writeBatch(db);
+        cachedClasses.forEach(c => {
+          seedBatch.set(doc(db, 'classes', c.id), sanitize(c), { merge: true });
+        });
+        await seedBatch.commit();
+        recordFirestoreWrite('homeroom:classes', cachedClasses.length);
+      }
+
+      const mergedPayload = existingClass
+        ? { ...existingClass, ...updates, id, updatedAt: new Date().toISOString() }
+        : { ...updates, id, updatedAt: new Date().toISOString() };
+
+      await setDoc(doc(db, 'classes', id), sanitize(mergedPayload), { merge: true });
+      recordFirestoreWrite('homeroom:classes', 1);
+
+      const nextClasses = (
+        cachedClasses.some(c => c.id === id)
+          ? cachedClasses.map(c => (c.id === id ? { ...c, ...updates, updatedAt: mergedPayload.updatedAt } : c))
+          : [...cachedClasses, mergedPayload as ClassInfo]
+      ).sort((a, b) => a.name.localeCompare(b.name));
+
+      safeStorage.setItem(HOMEROOM_CACHE_KEYS.CLASSES, nextClasses);
+      classesChannel.publish(nextClasses);
+      invalidateFirestoreCache('appcol:classes');
 
       // Sync with homeroom_assignments
       if (
@@ -1324,20 +1385,19 @@ export const homeroomService = {
         const q = query(collection(db, 'homeroom_assignments'), where('classId', '==', id));
         const snap = await getDocs(q);
         const batch = writeBatch(db);
+        const today = new Date().toISOString().split('T')[0];
 
         if (updates.homeroomTeacherName === '') {
-          // Unassigned: set any active assignments to inactive
           snap.docs.forEach((docSnap) => {
             const data = docSnap.data();
             if (data.status === 'active') {
               batch.update(docSnap.ref, {
                 status: 'inactive',
-                endDate: new Date().toISOString().split('T')[0]
+                endDate: today
               });
             }
           });
         } else if (updates.homeroomTeacherName) {
-          // Assigned/Updated: update active or create new
           let hasActive = false;
           snap.docs.forEach((docSnap) => {
             const data = docSnap.data();
@@ -1351,7 +1411,6 @@ export const homeroomService = {
                 status: updates.status === 'inactive' ? 'inactive' : 'active'
               });
             } else if (updates.name) {
-              // Update name for inactive assignments too for historical correctness
               batch.update(docSnap.ref, { className: updates.name });
             }
           });
@@ -1363,24 +1422,22 @@ export const homeroomService = {
               teacherId: updates.homeroomTeacherId || `teacher_${Date.now()}`,
               teacherName: updates.homeroomTeacherName,
               classId: id,
-              className: updates.name || '',
-              schoolYear: updates.schoolYear || '2026–2027',
-              startDate: new Date().toISOString().split('T')[0],
+              className: updates.name || existingClass?.name || '',
+              schoolYear: updates.schoolYear || existingClass?.schoolYear || '2026–2027',
+              startDate: today,
               status: updates.status === 'inactive' ? 'inactive' : 'active'
             };
             batch.set(doc(db, 'homeroom_assignments', assignId), sanitize(newAssign));
           }
         } else {
-          // No teacher change but status or name changed
           snap.docs.forEach((docSnap) => {
-            const data = docSnap.data();
             const fieldUpdates: any = {};
             if (updates.name !== undefined) fieldUpdates.className = updates.name;
             if (updates.schoolYear !== undefined) fieldUpdates.schoolYear = updates.schoolYear;
             if (updates.status !== undefined) {
               fieldUpdates.status = updates.status;
               if (updates.status === 'inactive') {
-                fieldUpdates.endDate = new Date().toISOString().split('T')[0];
+                fieldUpdates.endDate = today;
               }
             }
             if (Object.keys(fieldUpdates).length > 0) {
@@ -1389,12 +1446,274 @@ export const homeroomService = {
           });
         }
         await batch.commit();
+        assignmentsChannel.invalidate(true);
       }
-      classesChannel.invalidate(true);
-      assignmentsChannel.invalidate(true);
+      reportFirestoreSuccess();
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, 'classes');
       throw err;
+    }
+  },
+
+  /**
+   * Durable edit for existing class homeroom teacher (GVCN) and student headcount (Sĩ số).
+   * - Strictly restricted to Admin & BGH.
+   * - Never creates a duplicate class document.
+   * - Never alters or deletes students, conduct_records, conduct_evaluations, teacher_assessments, or youth_discipline_violations.
+   * - Rotates active homeroom_assignments cleanly & writes an immutable audit log in homeroom_audit_logs.
+   */
+  async updateClassBasicInfo(
+    params: {
+      classId: string;
+      homeroomTeacherId: string;
+      homeroomTeacherName: string;
+      totalStudents: number;
+      schoolYear?: string;
+      note?: string;
+    },
+    actor: HomeroomEditActor
+  ): Promise<{ updatedClass: ClassInfo; auditLog: HomeroomClassEditLog; verifiedFromServer: boolean }> {
+    if (!canActorEditClassInfo(actor)) {
+      throw new Error('Bạn không có quyền chỉnh sửa thông tin lớp. Chỉ Quản trị hệ thống và Ban Giám hiệu được phép thực hiện.');
+    }
+
+    const classId = String(params.classId || '').trim();
+    if (!classId) {
+      throw new Error('Thiếu mã lớp cần chỉnh sửa.');
+    }
+
+    const parsedTotal = Number(params.totalStudents);
+    if (!Number.isFinite(parsedTotal) || parsedTotal < 0 || !Number.isInteger(parsedTotal)) {
+      throw new Error('Sĩ số học sinh phải là số nguyên không âm (>= 0).');
+    }
+
+    try {
+      const cachedClasses =
+        classesChannel.getSnapshot() ||
+        safeStorage.getItem<ClassInfo[]>(HOMEROOM_CACHE_KEYS.CLASSES) ||
+        DEFAULT_CLASSES;
+
+      const classRef = doc(db, 'classes', classId);
+      let serverDocData: ClassInfo | null = null;
+      try {
+        const docSnap = await getDoc(classRef);
+        recordFirestoreRead('homeroom:classes', 1);
+        if (docSnap.exists()) {
+          serverDocData = { id: docSnap.id, ...docSnap.data() } as ClassInfo;
+        }
+      } catch (readErr) {
+        console.warn('Could not read existing class from Firestore before update, using snapshot:', readErr);
+      }
+
+      const existingClass = serverDocData || cachedClasses.find(c => c.id === classId) || DEFAULT_CLASSES.find(c => c.id === classId);
+      if (!existingClass) {
+        throw new Error('Không tìm thấy lớp học cần cập nhật trong hệ thống.');
+      }
+
+      // If Firestore `classes` collection is currently empty, seed the baseline list first so single class edit won't hide other classes on next load
+      if (!serverDocData) {
+        const checkSnap = await getDocs(query(collection(db, 'classes'), limit(2)));
+        recordFirestoreRead('homeroom:classes', Math.max(1, checkSnap.size));
+        if (checkSnap.empty && cachedClasses.length > 0) {
+          const seedBatch = writeBatch(db);
+          cachedClasses.forEach(c => {
+            seedBatch.set(doc(db, 'classes', c.id), sanitize(c), { merge: true });
+          });
+          await seedBatch.commit();
+          recordFirestoreWrite('homeroom:classes', cachedClasses.length);
+        }
+      }
+
+      const now = new Date().toISOString();
+      const today = now.split('T')[0];
+      const cleanTeacherId = (params.homeroomTeacherId || '').trim();
+      const cleanTeacherName = (params.homeroomTeacherName || '').trim();
+      const cleanTotalStudents = Math.max(0, Math.round(parsedTotal));
+      const targetSchoolYear = params.schoolYear || existingClass.schoolYear || '2026–2027';
+
+      const before = {
+        homeroomTeacherId: existingClass.homeroomTeacherId || '',
+        homeroomTeacherName: existingClass.homeroomTeacherName || '',
+        totalStudents: Number(existingClass.totalStudents) || 0
+      };
+
+      const updatedClass: ClassInfo = {
+        ...existingClass,
+        id: classId,
+        homeroomTeacherId: cleanTeacherId,
+        homeroomTeacherName: cleanTeacherName,
+        totalStudents: cleanTotalStudents,
+        schoolYear: targetSchoolYear,
+        updatedAt: now,
+        classInfoUpdatedAt: now,
+        classInfoUpdatedBy: actor.name || 'Quản trị viên'
+      };
+
+      // Persist updated fields directly on the existing class document (NO new class created)
+      await setDoc(classRef, sanitize(updatedClass), { merge: true });
+      recordFirestoreWrite('homeroom:classes', 1);
+
+      let verifiedFromServer = false;
+      try {
+        const verifiedSnap = await getDocFromServer(classRef);
+        recordFirestoreRead('homeroom:classes', 1);
+        if (verifiedSnap.exists()) {
+          const data = verifiedSnap.data() as Partial<ClassInfo>;
+          verifiedFromServer =
+            Number(data.totalStudents) === cleanTotalStudents &&
+            (data.homeroomTeacherName || '') === cleanTeacherName;
+        }
+      } catch (verifyErr) {
+        // Offline persistence or transient network check — primary setDoc already succeeded
+        console.warn('Server verification skipped/offline for class update:', verifyErr);
+      }
+
+      // Sync homeroom_assignments cleanly (preserve historical assignments, rotate active GVCN)
+      const assignSnap = await getDocs(query(collection(db, 'homeroom_assignments'), where('classId', '==', classId)));
+      recordFirestoreRead('homeroom:assignments', Math.max(1, assignSnap.size));
+      const assignBatch = writeBatch(db);
+      let assignWrites = 0;
+
+      const currentAssignmentsSnapshot =
+        assignmentsChannel.getSnapshot() ||
+        safeStorage.getItem<HomeroomAssignment[]>(HOMEROOM_CACHE_KEYS.ASSIGNMENTS) ||
+        [];
+      const nextAssignmentsMap = new Map<string, HomeroomAssignment>();
+      currentAssignmentsSnapshot.forEach(a => nextAssignmentsMap.set(a.id, a));
+
+      let matchedExistingActiveSameTeacher = false;
+      assignSnap.docs.forEach(d => {
+        const data = { id: d.id, ...d.data() } as HomeroomAssignment;
+        nextAssignmentsMap.set(data.id, data);
+        if (data.status === 'active') {
+          const isSameTeacher =
+            cleanTeacherName !== '' &&
+            ((cleanTeacherId && data.teacherId === cleanTeacherId) ||
+              data.teacherName?.trim().toLowerCase() === cleanTeacherName.toLowerCase());
+          if (isSameTeacher) {
+            matchedExistingActiveSameTeacher = true;
+            const patched: HomeroomAssignment = {
+              ...data,
+              teacherId: cleanTeacherId || data.teacherId,
+              teacherName: cleanTeacherName,
+              className: updatedClass.name,
+              schoolYear: targetSchoolYear,
+              status: updatedClass.status === 'inactive' ? 'inactive' : 'active'
+            };
+            assignBatch.set(d.ref, sanitize(patched), { merge: true });
+            nextAssignmentsMap.set(data.id, patched);
+            assignWrites++;
+          } else {
+            const retired: HomeroomAssignment = {
+              ...data,
+              status: 'inactive',
+              endDate: today
+            };
+            assignBatch.update(d.ref, { status: 'inactive', endDate: today });
+            nextAssignmentsMap.set(data.id, retired);
+            assignWrites++;
+          }
+        }
+      });
+
+      if (cleanTeacherName && !matchedExistingActiveSameTeacher) {
+        const newAssignId = `assign_${classId}_${Date.now()}`;
+        const newAssign: HomeroomAssignment = {
+          id: newAssignId,
+          teacherId: cleanTeacherId || `teacher_${Date.now()}`,
+          teacherName: cleanTeacherName,
+          classId,
+          className: updatedClass.name,
+          schoolYear: targetSchoolYear,
+          startDate: today,
+          status: updatedClass.status === 'inactive' ? 'inactive' : 'active'
+        };
+        assignBatch.set(doc(db, 'homeroom_assignments', newAssignId), sanitize(newAssign));
+        nextAssignmentsMap.set(newAssignId, newAssign);
+        assignWrites++;
+      }
+
+      if (assignWrites > 0) {
+        await assignBatch.commit();
+        recordFirestoreWrite('homeroom:assignments', assignWrites);
+      }
+
+      const nextAssignments = Array.from(nextAssignmentsMap.values());
+      safeStorage.setItem(HOMEROOM_CACHE_KEYS.ASSIGNMENTS, nextAssignments);
+      assignmentsChannel.publish(nextAssignments);
+
+      // Update local classes cache & publish immediately to all subscribed modules
+      const nextClasses = (
+        cachedClasses.some(c => c.id === classId)
+          ? cachedClasses.map(c => (c.id === classId ? updatedClass : c))
+          : [...cachedClasses, updatedClass]
+      ).sort((a, b) => a.name.localeCompare(b.name));
+
+      safeStorage.setItem(HOMEROOM_CACHE_KEYS.CLASSES, nextClasses);
+      classesChannel.publish(nextClasses);
+      invalidateFirestoreCache('appcol:classes');
+      try {
+        safeLocalStorageSet('app_cache_classes', JSON.stringify(nextClasses));
+      } catch {
+        // ignore
+      }
+
+      // Record audit log in homeroom_audit_logs
+      const logId = `audit_${classId}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const auditLog: HomeroomClassEditLog = {
+        id: logId,
+        classId,
+        className: updatedClass.name,
+        schoolYear: targetSchoolYear,
+        action: 'UPDATE_CLASS_INFO',
+        before,
+        after: {
+          homeroomTeacherId: cleanTeacherId,
+          homeroomTeacherName: cleanTeacherName,
+          totalStudents: cleanTotalStudents
+        },
+        performedByUid: actor.uid || actor.id || 'admin',
+        performedByName: actor.name || 'Quản trị viên',
+        performedByRole: actor.roleGroup || actor.role || 'ADMIN',
+        timestamp: now,
+        note: params.note?.trim() || undefined
+      };
+
+      await setDoc(doc(db, 'homeroom_audit_logs', logId), sanitize(auditLog));
+      recordFirestoreWrite('homeroom:audit_logs', 1);
+
+      const prevLogs = safeStorage.getItem<HomeroomClassEditLog[]>(HOMEROOM_CACHE_KEYS.AUDIT_LOGS) || [];
+      const nextLogs = [auditLog, ...prevLogs.filter(l => l.id !== logId)].slice(0, 200);
+      safeStorage.setItem(HOMEROOM_CACHE_KEYS.AUDIT_LOGS, nextLogs);
+
+      reportFirestoreSuccess();
+      return { updatedClass, auditLog, verifiedFromServer };
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `classes/${classId}`);
+      throw err;
+    }
+  },
+
+  async getClassEditHistory(classId: string): Promise<HomeroomClassEditLog[]> {
+    const cached = (safeStorage.getItem<HomeroomClassEditLog[]>(HOMEROOM_CACHE_KEYS.AUDIT_LOGS) || [])
+      .filter(l => l.classId === classId);
+    if (!classId) return [];
+    if (!canAttemptFirestoreRead()) {
+      return [...cached].sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+    }
+    try {
+      const snap = await getDocs(query(collection(db, 'homeroom_audit_logs'), where('classId', '==', classId)));
+      recordFirestoreRead('homeroom:audit_logs', Math.max(1, snap.size));
+      const remoteLogs = snap.docs.map(d => ({ id: d.id, ...d.data() } as HomeroomClassEditLog));
+      const mergedMap = new Map<string, HomeroomClassEditLog>();
+      cached.forEach(l => mergedMap.set(l.id, l));
+      remoteLogs.forEach(l => mergedMap.set(l.id, l));
+      return Array.from(mergedMap.values()).sort(
+        (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, 'homeroom_audit_logs');
+      return [...cached].sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
     }
   },
 

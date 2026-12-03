@@ -49,9 +49,54 @@
         "id": { "type": "string" },
         "name": { "type": "string" },
         "grade": { "type": "number" },
-        "schoolYear": { "type": "string" }
+        "schoolYear": { "type": "string" },
+        "homeroomTeacherId": { "type": "string" },
+        "homeroomTeacherName": { "type": "string" },
+        "room": { "type": "string" },
+        "totalStudents": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "updatedAt": { "type": "string" },
+        "classInfoUpdatedAt": { "type": "string" },
+        "classInfoUpdatedBy": { "type": "string" }
       },
-      "required": ["id", "name", "grade"]
+      "required": ["id", "name", "grade", "totalStudents"]
+    },
+    "homeroom_assignments": {
+      "title": "Homeroom Assignment",
+      "description": "Phân công giáo viên chủ nhiệm theo lớp và năm học",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "teacherId": { "type": "string" },
+        "teacherName": { "type": "string" },
+        "classId": { "type": "string" },
+        "className": { "type": "string" },
+        "schoolYear": { "type": "string" },
+        "startDate": { "type": "string" },
+        "endDate": { "type": "string" },
+        "status": { "type": "string", "enum": ["active", "inactive"] }
+      },
+      "required": ["id", "teacherId", "teacherName", "classId", "className", "schoolYear", "status"]
+    },
+    "homeroom_audit_logs": {
+      "title": "Homeroom Class Edit Log",
+      "description": "Lịch sử chỉnh sửa thông tin lớp chủ nhiệm (GVCN, sĩ số học sinh)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "classId": { "type": "string" },
+        "className": { "type": "string" },
+        "schoolYear": { "type": "string" },
+        "action": { "type": "string" },
+        "before": { "type": "object" },
+        "after": { "type": "object" },
+        "performedByUid": { "type": "string" },
+        "performedByName": { "type": "string" },
+        "performedByRole": { "type": "string" },
+        "timestamp": { "type": "string" },
+        "note": { "type": "string" }
+      },
+      "required": ["id", "classId", "className", "action", "before", "after", "performedByName", "timestamp"]
     },
     "monthly_emulation_bonuses": {
       "title": "Monthly Emulation Bonus",
@@ -313,6 +358,18 @@
     "/monthly_emulation_bonus_logs/{logId}": {
       "schema": "monthly_emulation_bonus_logs",
       "description": "Audit logs of monthly bonus edits, classification snapshot updates, and month lock/unlock actions"
+    },
+    "/classes/{classId}": {
+      "schema": "classes",
+      "description": "Homeroom class metadata including homeroom teacher and student headcount"
+    },
+    "/homeroom_assignments/{assignmentId}": {
+      "schema": "homeroom_assignments",
+      "description": "Homeroom teacher assignments per class and school year"
+    },
+    "/homeroom_audit_logs/{logId}": {
+      "schema": "homeroom_audit_logs",
+      "description": "Audit trail of edits to homeroom class teacher assignment and student headcount"
     }
   }
 }

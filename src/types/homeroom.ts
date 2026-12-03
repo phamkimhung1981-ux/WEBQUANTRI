@@ -8,6 +8,32 @@ export interface ClassInfo {
   room?: string;
   totalStudents: number;
   status?: 'active' | 'inactive';
+  updatedAt?: string;
+  classInfoUpdatedAt?: string;
+  classInfoUpdatedBy?: string;
+}
+
+export interface HomeroomClassEditLog {
+  id: string;
+  classId: string;
+  className: string;
+  schoolYear: string;
+  action: 'UPDATE_CLASS_INFO';
+  before: {
+    homeroomTeacherId?: string;
+    homeroomTeacherName?: string;
+    totalStudents: number;
+  };
+  after: {
+    homeroomTeacherId?: string;
+    homeroomTeacherName?: string;
+    totalStudents: number;
+  };
+  performedByUid: string;
+  performedByName: string;
+  performedByRole: string;
+  timestamp: string;
+  note?: string;
 }
 
 export interface Student {
