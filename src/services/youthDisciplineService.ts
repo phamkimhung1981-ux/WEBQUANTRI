@@ -2,7 +2,9 @@ import {
   collection,
   doc,
   getDoc,
+  getDocFromCache,
   getDocs,
+  getDocsFromCache,
   setDoc,
   updateDoc,
   deleteDoc,
@@ -15,12 +17,15 @@ import { db, auth } from '../lib/firebase';
 import { safeLocalStorageSet } from '../utils/envUtils';
 import {
   cachedFirestoreFetch,
+  canAttemptFirestoreRead,
   getQuotaManagerState,
   invalidateFirestoreCache,
+  isQuotaExceededError,
   reportFirestoreError,
   reportFirestoreSuccess,
   subscribeQuotaManager
 } from '../utils/firestoreQuotaManager';
+import { idbCacheGet, idbCacheSet } from '../utils/indexedDbCache';
 
 const violationSubscribers = new Set<() => void>();
 function notifyYouthViolationsChanged(): void {
@@ -275,6 +280,30 @@ const CACHE_KEYS = {
   AUDIT_LOGS: 'youth_discipline_cached_audit_logs'
 };
 
+const YOUTH_IDB_KEYS = {
+  VIOLATIONS: 'youth_idb_violations_v1',
+  LOCKS_PREFIX: 'youth_idb_locks_v1_'
+};
+
+export type YouthLoadSource =
+  | 'live'
+  | 'memory_cache'
+  | 'firestore_cache'
+  | 'idb_cache'
+  | 'local_cache'
+  | 'error_empty';
+
+export interface YouthViolationsLoadStatus {
+  source: YouthLoadSource;
+  isQuotaExceeded: boolean;
+  errorMessage?: string;
+}
+
+let lastYouthViolationsStatus: YouthViolationsLoadStatus = {
+  source: 'live',
+  isQuotaExceeded: false
+};
+
 const youthDisciplineMemoryCache = new Map<string, string>();
 
 const safeStorage = {
@@ -452,7 +481,6 @@ export const youthDisciplineService = {
             for (const defCrit of DEFAULT_YOUTH_CRITERIA) {
               if (!existingCodes.has(defCrit.code) && !existingNames.has(defCrit.name.toLowerCase().trim())) {
                 list.push(defCrit);
-                setDoc(doc(db, COLLECTIONS.CRITERIA, defCrit.id), defCrit).catch(() => {});
               }
             }
             list.sort((a, b) => (a.order || 0) - (b.order || 0));
@@ -542,8 +570,12 @@ export const youthDisciplineService = {
     }
   },
 
-  // 3. VIOLATIONS CRUD (5-min TTL cached, filtered in memory across weeks/months)
-  async getViolations(filters?: {
+  getLastViolationsStatus(): YouthViolationsLoadStatus {
+    return { ...lastYouthViolationsStatus };
+  },
+
+  // 3. VIOLATIONS CRUD (5-min TTL cached, Firestore cache + IndexedDB fallback, filtered in memory across weeks/months)
+  async getViolationsWithStatus(filters?: {
     schoolYear?: string;
     weekNumber?: number;
     monthNumber?: number;
@@ -553,27 +585,9 @@ export const youthDisciplineService = {
     severity?: string;
     status?: string;
     forceRefresh?: boolean;
-  }): Promise<YouthViolationRecord[]> {
-    const readCachedViolations = (): YouthViolationRecord[] => {
-      const cached = safeStorage.getItem(CACHE_KEYS.VIOLATIONS);
-      if (cached) {
-        try {
-          return JSON.parse(cached) || [];
-        } catch {
-          return [];
-        }
-      }
-      return [];
-    };
-
-    let list: YouthViolationRecord[] = [];
-    try {
-      list = await cachedFirestoreFetch<YouthViolationRecord[]>(
-        'youth:violations',
-        YOUTH_TTL_MS,
-        async () => {
-          const snap = await getDocs(collection(db, COLLECTIONS.VIOLATIONS));
-          const mapped = snap.docs.map(d => {
+  }): Promise<{ violations: YouthViolationRecord[]; status: YouthViolationsLoadStatus }> {
+    const mapDocsToViolations = (docs: any[]): YouthViolationRecord[] =>
+      docs.map(d => {
         const raw = d.data();
         const stdId = raw.studentId || raw.student_id || '';
         const stdName = raw.studentName || raw.student_name || '';
@@ -650,17 +664,98 @@ export const youthDisciplineService = {
         } as unknown as YouthViolationRecord;
       });
 
-          // Update local storage cache with live DB records
-          safeStorage.setItem(CACHE_KEYS.VIOLATIONS, JSON.stringify(mapped));
+    const readBackupViolations = async (): Promise<{
+      items: YouthViolationRecord[];
+      source: YouthLoadSource;
+    }> => {
+      try {
+        const cacheSnap = await getDocsFromCache(collection(db, COLLECTIONS.VIOLATIONS));
+        if (cacheSnap && !cacheSnap.empty) {
+          const mapped = mapDocsToViolations(cacheSnap.docs);
+          await idbCacheSet(YOUTH_IDB_KEYS.VIOLATIONS, mapped);
+          return { items: mapped, source: 'firestore_cache' };
+        }
+      } catch {
+        // ignore persistent cache miss
+      }
+
+      const idbList = await idbCacheGet<YouthViolationRecord[]>(YOUTH_IDB_KEYS.VIOLATIONS);
+      if (Array.isArray(idbList) && idbList.length > 0) {
+        return { items: idbList, source: 'idb_cache' };
+      }
+
+      const cached = safeStorage.getItem(CACHE_KEYS.VIOLATIONS);
+      if (cached) {
+        try {
+          const parsed = JSON.parse(cached) || [];
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            return { items: parsed, source: 'local_cache' };
+          }
+        } catch {
+          // ignore
+        }
+      }
+      return { items: [], source: 'error_empty' };
+    };
+
+    let resolvedStatus: YouthViolationsLoadStatus = {
+      source: 'live',
+      isQuotaExceeded: false
+    };
+
+    let list: YouthViolationRecord[] = [];
+    try {
+      list = await cachedFirestoreFetch<YouthViolationRecord[]>(
+        'youth:violations',
+        YOUTH_TTL_MS,
+        async () => {
+          const snap = await getDocs(collection(db, COLLECTIONS.VIOLATIONS));
+          const mapped = mapDocsToViolations(snap.docs);
+          if (mapped.length > 0) {
+            await idbCacheSet(YOUTH_IDB_KEYS.VIOLATIONS, mapped);
+            safeStorage.setItem(CACHE_KEYS.VIOLATIONS, JSON.stringify(mapped));
+          }
+          resolvedStatus = { source: 'live', isQuotaExceeded: false };
           return mapped;
         },
-        { force: Boolean(filters?.forceRefresh), fallback: readCachedViolations }
+        {
+          force: Boolean(filters?.forceRefresh),
+          forceManual: Boolean(filters?.forceRefresh),
+          fallback: async () => {
+            const backup = await readBackupViolations();
+            resolvedStatus = {
+              source: backup.source,
+              isQuotaExceeded: true,
+              errorMessage: 'Firestore đã đạt hạn mức đọc trong ngày (resource-exhausted).'
+            };
+            return backup.items;
+          },
+          onResolvedMeta: meta => {
+            if (meta.source === 'memory_cache') {
+              resolvedStatus = {
+                source: lastYouthViolationsStatus.source === 'firestore_cache' || lastYouthViolationsStatus.source === 'idb_cache'
+                  ? lastYouthViolationsStatus.source
+                  : 'memory_cache',
+                isQuotaExceeded: meta.isQuotaExceeded || lastYouthViolationsStatus.isQuotaExceeded,
+                errorMessage: meta.errorMessage || lastYouthViolationsStatus.errorMessage
+              };
+            }
+          }
+        }
       );
     } catch (e) {
+      reportFirestoreError(e, 'youth:violations');
       console.warn('Firestore getViolations query error, falling back to cache:', e);
-      list = readCachedViolations();
+      const backup = await readBackupViolations();
+      list = backup.items;
+      resolvedStatus = {
+        source: backup.source,
+        isQuotaExceeded: isQuotaExceededError(e),
+        errorMessage: (e as Error)?.message || 'Không thể tải dữ liệu nền nếp từ Firestore.'
+      };
     }
-    // Clone so downstream filters never mutate cached array
+
+    lastYouthViolationsStatus = resolvedStatus;
     list = [...list];
 
     // Apply filtering
@@ -697,7 +792,23 @@ export const youthDisciplineService = {
     }
 
     // Sort descending by date & created time
-    return list.sort((a, b) => new Date(b.violationDate + 'T' + (b.violationTime || '00:00')).getTime() - new Date(a.violationDate + 'T' + (a.violationTime || '00:00')).getTime());
+    list.sort((a, b) => new Date(b.violationDate + 'T' + (b.violationTime || '00:00')).getTime() - new Date(a.violationDate + 'T' + (a.violationTime || '00:00')).getTime());
+    return { violations: list, status: resolvedStatus };
+  },
+
+  async getViolations(filters?: {
+    schoolYear?: string;
+    weekNumber?: number;
+    monthNumber?: number;
+    classId?: string;
+    studentId?: string;
+    date?: string;
+    severity?: string;
+    status?: string;
+    forceRefresh?: boolean;
+  }): Promise<YouthViolationRecord[]> {
+    const res = await this.getViolationsWithStatus(filters);
+    return res.violations;
   },
 
   // 3.1 TTL-CACHED SUBSCRIPTION FOR VIOLATIONS (replaces permanent onSnapshot)
@@ -889,7 +1000,7 @@ export const youthDisciplineService = {
       throw new Error(`Lỗi lưu vào cơ sở dữ liệu: ${e?.message || 'Không thể lưu bản ghi vi phạm'}`);
     }
 
-    // 2. Update local cache & invalidate TTL cache
+    // 2. Update local + IndexedDB cache & invalidate TTL cache
     const current = await this.getViolations();
     const existingIdx = current.findIndex(v => v.id === id);
     if (existingIdx >= 0) {
@@ -897,6 +1008,7 @@ export const youthDisciplineService = {
     } else {
       current.unshift(record);
     }
+    await idbCacheSet(YOUTH_IDB_KEYS.VIOLATIONS, current);
     safeStorage.setItem(CACHE_KEYS.VIOLATIONS, JSON.stringify(current));
     invalidateFirestoreCache('youth:violations');
     notifyYouthViolationsChanged();
@@ -1006,6 +1118,7 @@ export const youthDisciplineService = {
     }
 
     const filtered = current.filter(v => v.id !== id);
+    await idbCacheSet(YOUTH_IDB_KEYS.VIOLATIONS, filtered);
     safeStorage.setItem(CACHE_KEYS.VIOLATIONS, JSON.stringify(filtered));
     invalidateFirestoreCache('youth:violations');
     notifyYouthViolationsChanged();
@@ -1211,11 +1324,37 @@ export const youthDisciplineService = {
     });
   },
 
-  // 5. WEEKLY LOCK / UNLOCK (1 single query for all 37 weeks instead of 37 sequential getDoc calls!)
+  // 5. WEEKLY LOCK / UNLOCK (1 single query for all 37 weeks + Firestore cache + IndexedDB fallback)
   async getAllWeeklyLocks(schoolYear: string, forceRefresh = false): Promise<Record<number, YouthWeeklyLockRecord>> {
-    const buildEmptyMap = (): Record<number, YouthWeeklyLockRecord> => {
+    const idbKey = `${YOUTH_IDB_KEYS.LOCKS_PREFIX}${schoolYear.replace(/[^a-zA-Z0-9]/g, '_')}`;
+    const buildEmptyMap = async (): Promise<Record<number, YouthWeeklyLockRecord>> => {
       const map: Record<number, YouthWeeklyLockRecord> = {};
+      // Try Firestore persistent cache first if available
+      try {
+        const qLocks = query(collection(db, COLLECTIONS.WEEKLY_LOCKS), where('schoolYear', '==', schoolYear));
+        const cacheSnap = await getDocsFromCache(qLocks);
+        if (cacheSnap && !cacheSnap.empty) {
+          cacheSnap.docs.forEach((d) => {
+            const data = d.data() as YouthWeeklyLockRecord;
+            if (data && typeof data.weekNumber === 'number') {
+              map[data.weekNumber] = data;
+            }
+          });
+        }
+      } catch {
+        // ignore cache miss
+      }
+
+      const idbLocks = await idbCacheGet<Record<number, YouthWeeklyLockRecord>>(idbKey);
+      if (idbLocks && typeof idbLocks === 'object') {
+        Object.entries(idbLocks).forEach(([wk, rec]) => {
+          const wNum = Number(wk);
+          if (!map[wNum] && rec) map[wNum] = rec;
+        });
+      }
+
       for (let w = 1; w <= 37; w++) {
+        if (map[w]) continue;
         const lockId = `lock_${schoolYear.replace(/[^a-zA-Z0-9]/g, '_')}_w${w}`;
         const cached = safeStorage.getItem(`${CACHE_KEYS.LOCKS}_${lockId}`);
         if (cached) {
@@ -1236,7 +1375,7 @@ export const youthDisciplineService = {
         `youth:weekly_locks:${schoolYear}`,
         YOUTH_TTL_MS,
         async () => {
-          const map = buildEmptyMap();
+          const map = await buildEmptyMap();
           const qLocks = query(collection(db, COLLECTIONS.WEEKLY_LOCKS), where('schoolYear', '==', schoolYear));
           const snap = await getDocs(qLocks);
           snap.docs.forEach((d) => {
@@ -1246,11 +1385,13 @@ export const youthDisciplineService = {
               safeStorage.setItem(`${CACHE_KEYS.LOCKS}_${d.id}`, JSON.stringify(data));
             }
           });
+          await idbCacheSet(idbKey, map);
           return map;
         },
-        { force: forceRefresh, fallback: buildEmptyMap }
+        { force: forceRefresh, forceManual: forceRefresh, fallback: buildEmptyMap }
       );
     } catch (e) {
+      reportFirestoreError(e, `youth:weekly_locks:${schoolYear}`);
       console.warn('Firestore getAllWeeklyLocks error, using cache:', e);
       return buildEmptyMap();
     }

@@ -2,8 +2,11 @@ import {
   collection,
   doc,
   getDoc,
+  getDocFromCache,
   getDocFromServer,
   getDocs,
+  getDocsFromCache,
+  getDocsFromServer,
   setDoc,
   writeBatch,
   query,
@@ -58,6 +61,7 @@ import {
   reportFirestoreError,
   reportFirestoreSuccess
 } from '../utils/firestoreQuotaManager';
+import { idbCacheGet, idbCacheSet } from '../utils/indexedDbCache';
 
 const COLLECTIONS = {
   BONUSES: 'monthly_emulation_bonuses',
@@ -159,6 +163,16 @@ function logsCacheKey(schoolYear: string): string {
 
 function classificationConfigCacheKey(schoolYear: string): string {
   return `combined_classification_config_${normalizeAcademicYear(schoolYear)}`;
+}
+
+function getCombinedIdbKeys(schoolYear: string) {
+  const safeYear = normalizeAcademicYear(schoolYear).replace(/[^a-zA-Z0-9]/g, '_');
+  return {
+    bonuses: `combined_idb_bonuses_${safeYear}`,
+    locks: `combined_idb_locks_${safeYear}`,
+    logs: `combined_idb_logs_${safeYear}`,
+    classificationConfig: `combined_idb_cls_cfg_${safeYear}`
+  };
 }
 
 /**
@@ -442,14 +456,20 @@ export const combinedEmulationService = {
         const docRef = doc(db, COLLECTIONS.CLASSIFICATION_CONFIG, docId);
         let snap;
         let confirmedFromServer = false;
+        let serverErr: unknown = null;
         try {
           snap = await getDocFromServer(docRef);
           confirmedFromServer = true;
-        } catch {
-          snap = await getDoc(docRef);
+        } catch (err) {
+          serverErr = err;
+          try {
+            snap = await getDocFromCache(docRef);
+          } catch {
+            snap = null;
+          }
         }
 
-        if (snap.exists()) {
+        if (snap && snap.exists()) {
           const raw = snap.data() as Record<string, any>;
           const loaded: CombinedClassificationConfig = {
             id: docId,
@@ -461,8 +481,17 @@ export const combinedEmulationService = {
             updatedByUid: raw.updatedByUid
           };
           setLocalCache(lKey, loaded);
-          reportFirestoreSuccess();
+          await idbCacheSet(getCombinedIdbKeys(normYear).classificationConfig, loaded);
+          if (confirmedFromServer) {
+            reportFirestoreSuccess();
+          } else if (serverErr) {
+            reportFirestoreError(serverErr);
+          }
           return loaded;
+        }
+
+        if (serverErr) {
+          throw serverErr;
         }
 
         // Khởi tạo bản ghi mặc định chuẩn (80/65/50/0) lên Firestore lần đầu tiên khi xác nhận server chưa có
@@ -474,6 +503,7 @@ export const combinedEmulationService = {
           try {
             await setDoc(docRef, stripUndefined(seedCfg));
             setLocalCache(lKey, seedCfg);
+            await idbCacheSet(getCombinedIdbKeys(normYear).classificationConfig, seedCfg);
             reportFirestoreSuccess();
             return seedCfg;
           } catch {
@@ -486,7 +516,18 @@ export const combinedEmulationService = {
       {
         force: forceRefresh,
         forceManual: forceRefresh,
-        fallback: () => {
+        fallback: async () => {
+          const idbCached = await idbCacheGet<CombinedClassificationConfig>(
+            getCombinedIdbKeys(normYear).classificationConfig
+          );
+          if (idbCached && Array.isArray(idbCached.tiers) && idbCached.tiers.length > 0) {
+            return {
+              ...idbCached,
+              id: docId,
+              schoolYear: normYear,
+              tiers: normalizeCombinedClassificationTiers(idbCached.tiers)
+            };
+          }
           const cached = getLocalCache<CombinedClassificationConfig | null>(lKey, null);
           if (cached && Array.isArray(cached.tiers) && cached.tiers.length > 0) {
             return {
@@ -548,6 +589,7 @@ export const combinedEmulationService = {
       }
       reportFirestoreSuccess();
       setLocalCache(classificationConfigCacheKey(normYear), payload);
+      await idbCacheSet(getCombinedIdbKeys(normYear).classificationConfig, payload);
       invalidateFirestoreCache(`combinedEmulation:classificationConfig:${docId}`);
       return payload;
     } catch (err) {
@@ -691,18 +733,31 @@ export const combinedEmulationService = {
       `combinedEmulation:bonuses:${normYear}`,
       CACHE_TTL_MS,
       async () => {
+        const q = query(collection(db, COLLECTIONS.BONUSES), where('schoolYear', '==', normYear));
         try {
-          const snap = await getDocs(
-            query(collection(db, COLLECTIONS.BONUSES), where('schoolYear', '==', normYear))
-          );
+          const snap = await getDocsFromServer(q);
           const list = deduplicateBonuses(
             snap.docs.map(d => ({ id: d.id, ...(d.data() as any) } as MonthlyEmulationBonus))
           );
           setLocalCache(lKey, list);
+          await idbCacheSet(getCombinedIdbKeys(normYear).bonuses, list);
           reportFirestoreSuccess();
           return list;
         } catch (err) {
           reportFirestoreError(err);
+          try {
+            const cacheSnap = await getDocsFromCache(q);
+            if (!cacheSnap.empty) {
+              const list = deduplicateBonuses(
+                cacheSnap.docs.map(d => ({ id: d.id, ...(d.data() as any) } as MonthlyEmulationBonus))
+              );
+              setLocalCache(lKey, list);
+              await idbCacheSet(getCombinedIdbKeys(normYear).bonuses, list);
+              return list;
+            }
+          } catch {
+            // ignore persistent cache miss
+          }
           logFirestoreError(err, OperationType.LIST, COLLECTIONS.BONUSES);
           throw err;
         }
@@ -710,7 +765,13 @@ export const combinedEmulationService = {
       {
         force: forceRefresh,
         forceManual: forceRefresh,
-        fallback: () => deduplicateBonuses(getLocalCache<MonthlyEmulationBonus[]>(lKey, []))
+        fallback: async () => {
+          const idb = await idbCacheGet<MonthlyEmulationBonus[]>(getCombinedIdbKeys(normYear).bonuses);
+          if (Array.isArray(idb) && idb.length > 0) {
+            return deduplicateBonuses(idb);
+          }
+          return deduplicateBonuses(getLocalCache<MonthlyEmulationBonus[]>(lKey, []));
+        }
       }
     );
   },
@@ -729,22 +790,37 @@ export const combinedEmulationService = {
       `combinedEmulation:locks:${normYear}`,
       CACHE_TTL_MS,
       async () => {
-        try {
-          const snap = await getDocs(
-            query(collection(db, COLLECTIONS.LOCKS), where('schoolYear', '==', normYear))
-          );
+        const q = query(collection(db, COLLECTIONS.LOCKS), where('schoolYear', '==', normYear));
+        const mapSnap = (snap: any) => {
           const map: Record<number, MonthlyEmulationLock> = {};
-          snap.docs.forEach(d => {
+          snap.docs.forEach((d: any) => {
             const data = { id: d.id, ...(d.data() as any) } as MonthlyEmulationLock;
             if (data.monthNumber) {
               map[Number(data.monthNumber)] = data;
             }
           });
+          return map;
+        };
+        try {
+          const snap = await getDocsFromServer(q);
+          const map = mapSnap(snap);
           setLocalCache(lKey, map);
+          await idbCacheSet(getCombinedIdbKeys(normYear).locks, map);
           reportFirestoreSuccess();
           return map;
         } catch (err) {
           reportFirestoreError(err);
+          try {
+            const cacheSnap = await getDocsFromCache(q);
+            if (!cacheSnap.empty) {
+              const map = mapSnap(cacheSnap);
+              setLocalCache(lKey, map);
+              await idbCacheSet(getCombinedIdbKeys(normYear).locks, map);
+              return map;
+            }
+          } catch {
+            // ignore persistent cache miss
+          }
           logFirestoreError(err, OperationType.LIST, COLLECTIONS.LOCKS);
           throw err;
         }
@@ -752,7 +828,13 @@ export const combinedEmulationService = {
       {
         force: forceRefresh,
         forceManual: forceRefresh,
-        fallback: () => getLocalCache<Record<number, MonthlyEmulationLock>>(lKey, {})
+        fallback: async () => {
+          const idb = await idbCacheGet<Record<number, MonthlyEmulationLock>>(
+            getCombinedIdbKeys(normYear).locks
+          );
+          if (idb && Object.keys(idb).length > 0) return idb;
+          return getLocalCache<Record<number, MonthlyEmulationLock>>(lKey, {});
+        }
       }
     );
   },
@@ -771,18 +853,31 @@ export const combinedEmulationService = {
       `combinedEmulation:logs:${normYear}`,
       CACHE_TTL_MS,
       async () => {
+        const q = query(collection(db, COLLECTIONS.LOGS), where('schoolYear', '==', normYear));
         try {
-          const snap = await getDocs(
-            query(collection(db, COLLECTIONS.LOGS), where('schoolYear', '==', normYear))
-          );
+          const snap = await getDocsFromServer(q);
           const list = snap.docs
             .map(d => ({ id: d.id, ...(d.data() as any) } as MonthlyEmulationBonusLog))
             .sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
           setLocalCache(lKey, list);
+          await idbCacheSet(getCombinedIdbKeys(normYear).logs, list);
           reportFirestoreSuccess();
           return list;
         } catch (err) {
           reportFirestoreError(err);
+          try {
+            const cacheSnap = await getDocsFromCache(q);
+            if (!cacheSnap.empty) {
+              const list = cacheSnap.docs
+                .map(d => ({ id: d.id, ...(d.data() as any) } as MonthlyEmulationBonusLog))
+                .sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
+              setLocalCache(lKey, list);
+              await idbCacheSet(getCombinedIdbKeys(normYear).logs, list);
+              return list;
+            }
+          } catch {
+            // ignore persistent cache miss
+          }
           logFirestoreError(err, OperationType.LIST, COLLECTIONS.LOGS);
           throw err;
         }
@@ -790,7 +885,11 @@ export const combinedEmulationService = {
       {
         force: forceRefresh,
         forceManual: forceRefresh,
-        fallback: () => getLocalCache<MonthlyEmulationBonusLog[]>(lKey, [])
+        fallback: async () => {
+          const idb = await idbCacheGet<MonthlyEmulationBonusLog[]>(getCombinedIdbKeys(normYear).logs);
+          if (Array.isArray(idb) && idb.length > 0) return idb;
+          return getLocalCache<MonthlyEmulationBonusLog[]>(lKey, []);
+        }
       }
     );
   },
@@ -804,11 +903,24 @@ export const combinedEmulationService = {
   ): Promise<MonthlyEmulationLock | null> {
     const normYear = normalizeAcademicYear(schoolYear);
     const docId = buildMonthLockDocId(normYear, monthNumber);
+    const docRef = doc(db, COLLECTIONS.LOCKS, docId);
     try {
-      const snap = await getDoc(doc(db, COLLECTIONS.LOCKS, docId));
+      const snap = await getDoc(docRef);
       if (!snap.exists()) return null;
       return { id: snap.id, ...(snap.data() as any) } as MonthlyEmulationLock;
     } catch {
+      try {
+        const cacheSnap = await getDocFromCache(docRef);
+        if (cacheSnap.exists()) {
+          return { id: cacheSnap.id, ...(cacheSnap.data() as any) } as MonthlyEmulationLock;
+        }
+      } catch {
+        // ignore
+      }
+      const idb = await idbCacheGet<Record<number, MonthlyEmulationLock>>(
+        getCombinedIdbKeys(normYear).locks
+      );
+      if (idb && idb[monthNumber]) return idb[monthNumber];
       const cached = getLocalCache<Record<number, MonthlyEmulationLock>>(locksCacheKey(normYear), {});
       return cached[monthNumber] || null;
     }
@@ -903,10 +1015,13 @@ export const combinedEmulationService = {
       record
     ]);
     setLocalCache(bonusesCacheKey(normYear), nextBonuses);
+    await idbCacheSet(getCombinedIdbKeys(normYear).bonuses, nextBonuses);
     invalidateFirestoreCache(`combinedEmulation:bonuses:${normYear}`);
 
     const cachedLogs = getLocalCache<MonthlyEmulationBonusLog[]>(logsCacheKey(normYear), []);
-    setLocalCache(logsCacheKey(normYear), [logRecord, ...cachedLogs].slice(0, 500));
+    const nextLogs = [logRecord, ...cachedLogs].slice(0, 500);
+    setLocalCache(logsCacheKey(normYear), nextLogs);
+    await idbCacheSet(getCombinedIdbKeys(normYear).logs, nextLogs);
     invalidateFirestoreCache(`combinedEmulation:logs:${normYear}`);
 
     return record;
@@ -1030,10 +1145,13 @@ export const combinedEmulationService = {
       ...savedRecords
     ]);
     setLocalCache(bonusesCacheKey(normYear), nextBonuses);
+    await idbCacheSet(getCombinedIdbKeys(normYear).bonuses, nextBonuses);
     invalidateFirestoreCache(`combinedEmulation:bonuses:${normYear}`);
 
     const cachedLogs = getLocalCache<MonthlyEmulationBonusLog[]>(logsCacheKey(normYear), []);
-    setLocalCache(logsCacheKey(normYear), [...newLogs, ...cachedLogs].slice(0, 500));
+    const nextLogs = [...newLogs, ...cachedLogs].slice(0, 500);
+    setLocalCache(logsCacheKey(normYear), nextLogs);
+    await idbCacheSet(getCombinedIdbKeys(normYear).logs, nextLogs);
     invalidateFirestoreCache(`combinedEmulation:logs:${normYear}`);
 
     return savedRecords;
@@ -1099,10 +1217,13 @@ export const combinedEmulationService = {
     const cachedLocks = getLocalCache<Record<number, MonthlyEmulationLock>>(locksCacheKey(normYear), {});
     cachedLocks[monthNumber] = lockRecord;
     setLocalCache(locksCacheKey(normYear), cachedLocks);
+    await idbCacheSet(getCombinedIdbKeys(normYear).locks, cachedLocks);
     invalidateFirestoreCache(`combinedEmulation:locks:${normYear}`);
 
     const cachedLogs = getLocalCache<MonthlyEmulationBonusLog[]>(logsCacheKey(normYear), []);
-    setLocalCache(logsCacheKey(normYear), [logRecord, ...cachedLogs].slice(0, 500));
+    const nextLogs = [logRecord, ...cachedLogs].slice(0, 500);
+    setLocalCache(logsCacheKey(normYear), nextLogs);
+    await idbCacheSet(getCombinedIdbKeys(normYear).logs, nextLogs);
     invalidateFirestoreCache(`combinedEmulation:logs:${normYear}`);
 
     return lockRecord;
@@ -1173,10 +1294,13 @@ export const combinedEmulationService = {
     const cachedLocks = getLocalCache<Record<number, MonthlyEmulationLock>>(locksCacheKey(normYear), {});
     cachedLocks[monthNumber] = lockRecord;
     setLocalCache(locksCacheKey(normYear), cachedLocks);
+    await idbCacheSet(getCombinedIdbKeys(normYear).locks, cachedLocks);
     invalidateFirestoreCache(`combinedEmulation:locks:${normYear}`);
 
     const cachedLogs = getLocalCache<MonthlyEmulationBonusLog[]>(logsCacheKey(normYear), []);
-    setLocalCache(logsCacheKey(normYear), [logRecord, ...cachedLogs].slice(0, 500));
+    const nextLogs = [logRecord, ...cachedLogs].slice(0, 500);
+    setLocalCache(logsCacheKey(normYear), nextLogs);
+    await idbCacheSet(getCombinedIdbKeys(normYear).logs, nextLogs);
     invalidateFirestoreCache(`combinedEmulation:logs:${normYear}`);
 
     return lockRecord;

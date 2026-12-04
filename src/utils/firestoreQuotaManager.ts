@@ -599,17 +599,34 @@ interface CacheEntry<T> {
 const memoryCache = new Map<string, CacheEntry<unknown>>();
 const inFlightRequests = new Map<string, Promise<unknown>>();
 
+export type FirestoreDataSource =
+  | 'live'
+  | 'memory_cache'
+  | 'firestore_cache'
+  | 'idb_cache'
+  | 'local_cache'
+  | 'fallback';
+
+export interface FirestoreFetchMeta {
+  source: FirestoreDataSource;
+  isQuotaExceeded: boolean;
+  errorCode: string | null;
+  errorMessage: string | null;
+}
+
 export interface CachedFetchOptions<T> {
   /** Bypass TTL and force a fresh Firestore read (still deduplicated in-flight). */
   force?: boolean;
   /** Allow manual retry even when circuit breaker is open. */
   forceManual?: boolean;
   /** Optional fallback value when circuit breaker blocks the read and no cached entry exists. */
-  fallback?: () => T;
+  fallback?: () => T | Promise<T>;
   /** When true (default), return stale cached value instead of throwing on quota error. */
   staleOnQuota?: boolean;
   /** Optional custom read doc count estimator for accurate quota telemetry. */
   estimateReadCount?: (result: T) => number;
+  /** Optional callback to inspect whether result came from live server, memory cache, or fallback. */
+  onResolvedMeta?: (meta: FirestoreFetchMeta) => void;
 }
 
 export function getCachedFirestoreValue<T>(cacheKey: string, allowStale = false): T | undefined {
@@ -663,6 +680,12 @@ export async function cachedFirestoreFetch<T>(
   // 1. Fresh cache hit
   if (!options?.force && existing && now - existing.fetchedAt < existing.ttlMs) {
     recordFirestoreCacheHit(cacheKey);
+    options?.onResolvedMeta?.({
+      source: 'memory_cache',
+      isQuotaExceeded: state.quotaExceeded,
+      errorCode: state.lastErrorCode,
+      errorMessage: state.lastErrorMessage,
+    });
     return existing.data as T;
   }
 
@@ -670,10 +693,23 @@ export async function cachedFirestoreFetch<T>(
   if (!canAttemptFirestoreRead({ forceManual: options?.forceManual })) {
     if (existing && staleOnQuota) {
       recordFirestoreCacheHit(cacheKey);
+      options?.onResolvedMeta?.({
+        source: 'memory_cache',
+        isQuotaExceeded: true,
+        errorCode: state.lastErrorCode || 'resource-exhausted',
+        errorMessage: state.lastErrorMessage,
+      });
       return existing.data as T;
     }
     if (options?.fallback) {
-      return options.fallback();
+      const fb = await options.fallback();
+      options?.onResolvedMeta?.({
+        source: 'fallback',
+        isQuotaExceeded: true,
+        errorCode: state.lastErrorCode || 'resource-exhausted',
+        errorMessage: state.lastErrorMessage,
+      });
+      return fb;
     }
     const err = new Error('Firestore quota circuit breaker active (resource-exhausted)');
     (err as { code?: string }).code = 'resource-exhausted';
@@ -702,15 +738,34 @@ export async function cachedFirestoreFetch<T>(
           : 1;
       recordFirestoreRead(cacheKey, estimatedDocs);
       reportFirestoreSuccess();
+      options?.onResolvedMeta?.({
+        source: 'live',
+        isQuotaExceeded: false,
+        errorCode: null,
+        errorMessage: null,
+      });
       return result;
     } catch (err) {
       const isQuota = reportFirestoreError(err, cacheKey);
       if (isQuota && staleOnQuota) {
         if (existing) {
+          options?.onResolvedMeta?.({
+            source: 'memory_cache',
+            isQuotaExceeded: true,
+            errorCode: 'resource-exhausted',
+            errorMessage: (err as { message?: string })?.message || 'Quota exceeded',
+          });
           return existing.data as T;
         }
         if (options?.fallback) {
-          return options.fallback();
+          const fb = await options.fallback();
+          options?.onResolvedMeta?.({
+            source: 'fallback',
+            isQuotaExceeded: true,
+            errorCode: 'resource-exhausted',
+            errorMessage: (err as { message?: string })?.message || 'Quota exceeded',
+          });
+          return fb;
         }
       }
       throw err;

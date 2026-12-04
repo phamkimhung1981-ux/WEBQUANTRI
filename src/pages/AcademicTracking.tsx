@@ -33,7 +33,12 @@ import {
   CloudOff,
   Clock,
   Loader2,
-  Check
+  Check,
+  Download,
+  Upload,
+  Database,
+  HardDrive,
+  X
 } from 'lucide-react';
 import BackButton from '../components/ui/BackButton';
 import { Card } from '../components/ui/Card';
@@ -44,14 +49,22 @@ import { homeroomService } from '../services/homeroomService';
 import { academicService, DEFAULT_SUBJECTS } from '../services/academicService';
 import {
   academicEmulationService,
+  AcademicLoadSource,
   computeEmulationRecord,
   classifyAcademicFirestoreError,
+  LocalRecoveryScanResult,
   normalizeAcademicYear,
   buildEmulationConfigDocId,
   classifyAcademicScore,
   getAcademicClassificationBadgeClass,
   formatClassificationRuleSummary
 } from '../services/academicEmulationService';
+import {
+  parseBackupFileContent,
+  ParsedRecoveryResult,
+  AcademicBackupPayload
+} from '../utils/academicRecoveryUtils';
+import { triggerManualSyncReset } from '../utils/firestoreQuotaManager';
 import { StudentAcademicRecord, SemesterType, ClassAcademicSummary, SubjectScore } from '../types/academic';
 import {
   ClassAcademicEmulationRecord,
@@ -257,7 +270,29 @@ export default function AcademicTrackingPage() {
   const [isClassificationConfigModalOpen, setIsClassificationConfigModalOpen] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
   const [loadErrorMessage, setLoadErrorMessage] = useState<string | null>(null);
+  const [dataLoadStatus, setDataLoadStatus] = useState<{
+    source: AcademicLoadSource;
+    yearSource: AcademicLoadSource;
+    isQuotaExceeded: boolean;
+    message: string | null;
+  }>({
+    source: 'live',
+    yearSource: 'live',
+    isQuotaExceeded: false,
+    message: null
+  });
   const [toastState, setToastState] = useState<{ message: string; type: 'success' | 'error' | 'warning' } | null>(null);
+
+  // Backup & Recovery Modal State
+  const [isBackupModalOpen, setIsBackupModalOpen] = useState<boolean>(false);
+  const [localScanLoading, setLocalScanLoading] = useState<boolean>(false);
+  const [localScanResult, setLocalScanResult] = useState<LocalRecoveryScanResult | null>(null);
+  const [parsedImport, setParsedImport] = useState<ParsedRecoveryResult | null>(null);
+  const [importFileName, setImportFileName] = useState<string>('');
+  const [overwriteExistingOnImport, setOverwriteExistingOnImport] = useState<boolean>(false);
+  const [importPasteText, setImportPasteText] = useState<string>('');
+  const [showPasteRecovery, setShowPasteRecovery] = useState<boolean>(false);
+  const [isImporting, setIsImporting] = useState<boolean>(false);
 
   // Save & Auto-save state for Emulation Table
   const [saveStatus, setSaveStatus] = useState<AcademicEmulationSaveStatus>('idle');
@@ -288,6 +323,16 @@ export default function AcademicTrackingPage() {
   const activeScopeKeyRef = useRef<string>(`${normalizeAcademicYear('2026–2027')}__w1`);
   const loadSeqRef = useRef<number>(0);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const studentGradesLoadedKeyRef = useRef<string | null>(null);
+  const yearBaseLoadedRef = useRef<{
+    year: string;
+    classes: ClassInfo[];
+    config: AcademicEmulationConfig;
+    clsConfig: AcademicClassificationConfig;
+    yearSource: AcademicLoadSource;
+    isQuotaExceeded: boolean;
+    errorMessage?: string;
+  } | null>(null);
 
   useEffect(() => {
     emulationRecordsRef.current = emulationRecords;
@@ -380,11 +425,43 @@ export default function AcademicTrackingPage() {
 
   useEffect(() => {
     loadData();
-  }, [selectedYear, selectedSemester, selectedWeek]);
+  }, [selectedYear, selectedWeek]);
 
-  const loadData = async () => {
+  // Lazy-load heavy student & individual grade rosters ONLY when user opens student-level tabs
+  const loadStudentGradesData = useCallback(async (force = false) => {
+    const normYear = normalizeAcademicYear(selectedYear);
+    const key = `${normYear}_${selectedSemester}`;
+    if (!force && studentGradesLoadedKeyRef.current === key) {
+      return;
+    }
+    try {
+      const [stuList, recList] = await Promise.all([
+        homeroomService.getStudents(force),
+        academicService.getRecords(selectedYear, selectedSemester)
+      ]);
+      setStudents(stuList);
+      setRecords(recList);
+      studentGradesLoadedKeyRef.current = key;
+    } catch (err) {
+      console.warn('Không thể tải danh sách học sinh/điểm chi tiết:', err);
+    }
+  }, [selectedYear, selectedSemester]);
+
+  useEffect(() => {
+    if (activeTab === 'dashboard' || activeTab === 'student_grades' || activeTab === 'class_summary') {
+      void loadStudentGradesData(false);
+    }
+  }, [activeTab, loadStudentGradesData]);
+
+  const loadData = async (options?: { force?: boolean }) => {
     const currentSeq = ++loadSeqRef.current;
-    const scopeKey = `${normalizeAcademicYear(selectedYear)}__w${selectedWeek}`;
+    const normYear = normalizeAcademicYear(selectedYear);
+    const scopeKey = `${normYear}__w${selectedWeek}`;
+    const isForce = Boolean(options?.force);
+
+    if (isForce) {
+      triggerManualSyncReset();
+    }
 
     // Cancel any leftover auto-save timer from previous week before loading
     if (autoSaveTimerRef.current) {
@@ -396,51 +473,53 @@ export default function AcademicTrackingPage() {
       setLoading(true);
       setLoadErrorMessage(null);
 
-      const [clsList, stuList, recList] = await Promise.all([
-        homeroomService.getClasses(),
-        homeroomService.getStudents(),
-        academicService.getRecords(selectedYear, selectedSemester)
-      ]);
+      let clsList: ClassInfo[];
+      let cfg: AcademicEmulationConfig;
+      let clsCfg: AcademicClassificationConfig;
 
-      if (currentSeq !== loadSeqRef.current) return;
+      const cachedBase = yearBaseLoadedRef.current;
+      if (!isForce && cachedBase && cachedBase.year === normYear && cachedBase.classes.length > 0) {
+        clsList = cachedBase.classes;
+        cfg = cachedBase.config;
+        clsCfg = cachedBase.clsConfig;
+      } else {
+        const [loadedClasses, loadedCfg, loadedClsCfg] = await Promise.all([
+          homeroomService.getClasses(isForce),
+          academicEmulationService.getConfig(selectedYear, { force: isForce }),
+          academicEmulationService.getClassificationConfig(selectedYear, { force: isForce })
+        ]);
+        if (currentSeq !== loadSeqRef.current) return;
+        clsList = loadedClasses;
+        cfg = loadedCfg;
+        clsCfg = loadedClsCfg;
 
-      setClasses(clsList);
-      setStudents(stuList);
-      setRecords(recList);
+        setClasses(clsList);
+        setEmulationConfig(cfg);
+        setFormConfig(cfg);
+        emulationConfigRef.current = cfg;
+        setClassificationConfig(clsCfg);
+        classificationConfigRef.current = clsCfg;
+      }
 
-      const [cfg, clsCfg] = await Promise.all([
-        academicEmulationService.getConfig(selectedYear),
-        academicEmulationService.getClassificationConfig(selectedYear)
-      ]);
-      if (currentSeq !== loadSeqRef.current) return;
-      setEmulationConfig(cfg);
-      setFormConfig(cfg);
-      emulationConfigRef.current = cfg;
-      setClassificationConfig(clsCfg);
-      classificationConfigRef.current = clsCfg;
-
-      // Read-only load from Firestore: never overwrites server data with zeros
-      const weekData = await academicEmulationService.loadWeekRecords(clsList, selectedYear, selectedWeek, cfg, clsCfg);
-      if (currentSeq !== loadSeqRef.current || activeScopeKeyRef.current !== scopeKey) return;
-
-      setEmulationRecords(weekData.records);
-      emulationRecordsRef.current = weekData.records;
-      dirtyClassIdsRef.current.clear();
-      classEditVersionRef.current.clear();
-      setDirtyCount(0);
-      setLastSavedAt(weekData.latestSavedAt);
-      setLastSavedBy(weekData.latestSavedBy);
-      setLastSaveSummary(null);
-      setSaveStatus('idle');
-
-      // Load full-year records & movement bonus details (1 cached query each per school year)
-      const [allYearEmu, allYearMovements] = await Promise.all([
-        academicEmulationService.getRecords(selectedYear, 0),
-        academicEmulationService.getMovementBonuses(selectedYear, 0)
+      // Refresh yearly records & movement bonuses (only forces on manual refresh or year change; cached w0 within 3-min TTL)
+      const [allYearEmuRes, allYearMovementsRes] = await Promise.all([
+        academicEmulationService.getRecordsWithStatus(selectedYear, 0, { force: isForce }),
+        academicEmulationService.getMovementBonusesWithStatus(selectedYear, 0, { force: isForce })
       ]);
       if (currentSeq !== loadSeqRef.current) return;
+
+      yearBaseLoadedRef.current = {
+        year: normYear,
+        classes: clsList,
+        config: cfg,
+        clsConfig: clsCfg,
+        yearSource: allYearEmuRes.source,
+        isQuotaExceeded: allYearEmuRes.isQuotaExceeded,
+        errorMessage: allYearEmuRes.errorDetail?.message
+      };
+
       const lockedSet = new Set((cfg.lockedWeeks || []).map(w => Number(w)));
-      const normalizedYearEmu = allYearEmu.map(r => {
+      const normalizedYearEmu = allYearEmuRes.records.map(r => {
         const isLockedRec = lockedSet.has(Number(r.weekNumber));
         if (isLockedRec && r.classification && String(r.classification).trim()) {
           return r;
@@ -454,16 +533,68 @@ export default function AcademicTrackingPage() {
         };
       });
       setAllYearEmulationRecords(normalizedYearEmu);
-      setAllYearMovementBonuses(allYearMovements);
+      setAllYearMovementBonuses(allYearMovementsRes.bonuses);
+
+      // Read-only load for selectedWeek (slices w0 fresh memory cache in 0 reads when available!)
+      const weekData = await academicEmulationService.loadWeekRecordsWithStatus(
+        clsList,
+        selectedYear,
+        selectedWeek,
+        cfg,
+        clsCfg,
+        { force: isForce }
+      );
+      if (currentSeq !== loadSeqRef.current || activeScopeKeyRef.current !== scopeKey) return;
+
+      setEmulationRecords(weekData.records);
+      emulationRecordsRef.current = weekData.records;
+      dirtyClassIdsRef.current.clear();
+      classEditVersionRef.current.clear();
+      setDirtyCount(0);
+      setLastSavedAt(weekData.latestSavedAt);
+      setLastSavedBy(weekData.latestSavedBy);
+      setLastSaveSummary(null);
+      setSaveStatus('idle');
+
+      const effectiveSource = weekData.source;
+      const effectiveQuota = Boolean(weekData.isQuotaExceeded || allYearEmuRes.isQuotaExceeded);
+      const effectiveErrMsg =
+        weekData.errorDetail?.message || allYearEmuRes.errorDetail?.message || null;
+
+      setDataLoadStatus({
+        source: effectiveSource,
+        yearSource: allYearEmuRes.source,
+        isQuotaExceeded: effectiveQuota,
+        message: effectiveErrMsg
+      });
+
+      if (effectiveSource === 'error_empty') {
+        const warnMsg =
+          effectiveErrMsg ||
+          `Firestore đã vượt hạn mức đọc (resource-exhausted) nên chưa thể tải dữ liệu Tuần ${selectedWeek}. Dữ liệu trên máy chủ KHÔNG bị xóa.`;
+        setLoadErrorMessage(warnMsg);
+      } else if (effectiveSource === 'firestore_cache' || effectiveSource === 'idb_cache') {
+        setLoadErrorMessage(null);
+      }
 
       if (clsList.length > 0 && !formClassId) {
         setFormClassId(clsList[0].id);
+      }
+
+      if (isForce && (activeTab === 'dashboard' || activeTab === 'student_grades' || activeTab === 'class_summary')) {
+        void loadStudentGradesData(true);
       }
     } catch (e) {
       if (currentSeq !== loadSeqRef.current) return;
       console.error('Lỗi tải dữ liệu Theo dõi học tập từ Firestore:', e);
       const detail = classifyAcademicFirestoreError(e);
       setLoadErrorMessage(detail.message);
+      setDataLoadStatus({
+        source: 'error_empty',
+        yearSource: 'error_empty',
+        isQuotaExceeded: detail.isQuotaExceeded,
+        message: detail.message
+      });
       showToast(detail.message, 'error');
     } finally {
       if (currentSeq === loadSeqRef.current) {
@@ -557,6 +688,11 @@ export default function AcademicTrackingPage() {
   const isWeekLocked = useMemo(() => {
     return emulationConfig.lockedWeeks?.includes(selectedWeek) ?? false;
   }, [emulationConfig, selectedWeek]);
+
+  const isSaveBlockedByLoadError = useMemo(
+    () => dataLoadStatus.source === 'error_empty' && dirtyCount === 0,
+    [dataLoadStatus.source, dirtyCount]
+  );
 
   const canEditWeekData = useMemo(() => {
     return !isWeekLocked && (isAdmin || moduleCanEdit);
@@ -676,6 +812,21 @@ export default function AcademicTrackingPage() {
       if (!isAdmin && !moduleCanEdit) {
         if (!options?.silent) {
           showToast('Bạn không có quyền chỉnh sửa hoặc lưu dữ liệu thi đua học tập.', 'error');
+        }
+        return null;
+      }
+
+      // Guard: never overwrite server data with blank template 0s when load failed due to quota/network error
+      if (
+        dataLoadStatus.source === 'error_empty' &&
+        mode === 'all' &&
+        dirtyClassIdsRef.current.size === 0
+      ) {
+        if (!options?.silent) {
+          showToast(
+            `Đang bị chặn lưu Tuần ${selectedWeek} để bảo vệ dữ liệu trên máy chủ do lỗi tải Firestore (resource-exhausted). Hãy mở "Sao lưu & Khôi phục" hoặc thử đồng bộ lại trước.`,
+            'error'
+          );
         }
         return null;
       }
@@ -1005,9 +1156,10 @@ export default function AcademicTrackingPage() {
       const savedCfg = await academicEmulationService.saveConfig(formConfig, editorInfo);
       setEmulationConfig(savedCfg);
       emulationConfigRef.current = savedCfg;
+      yearBaseLoadedRef.current = null;
       setIsConfigModalOpen(false);
       showToast('Đã lưu cấu hình thang điểm thi đua lên Firestore!', 'success');
-      loadData();
+      loadData({ force: true });
     } catch (e) {
       const detail = classifyAcademicFirestoreError(e);
       showToast(`Lỗi lưu cấu hình: ${detail.message}`, 'error');
@@ -1250,7 +1402,7 @@ export default function AcademicTrackingPage() {
       await academicService.saveRecord(newRecord);
       showToast('Lưu bảng điểm học sinh thành công!');
       setIsModalOpen(false);
-      loadData();
+      void loadStudentGradesData(true);
     } catch (e: any) {
       alert(e.message || 'Lỗi khi lưu bảng điểm');
     }
@@ -1261,7 +1413,7 @@ export default function AcademicTrackingPage() {
     try {
       await academicService.deleteRecord(id);
       showToast('Đã xóa bản ghi điểm thành công!');
-      loadData();
+      void loadStudentGradesData(true);
     } catch (e: any) {
       alert(e.message || 'Lỗi khi xóa bảng điểm');
     }
@@ -1528,18 +1680,249 @@ export default function AcademicTrackingPage() {
   const handleBatchInitializeMonthWeeks = async () => {
     try {
       setLoading(true);
-      const [allYearEmu, allYearMovements] = await Promise.all([
-        academicEmulationService.getRecords(selectedYear, 0, { force: true }),
-        academicEmulationService.getMovementBonuses(selectedYear, 0, { force: true })
+      triggerManualSyncReset();
+      const [allYearEmuRes, allYearMovementsRes] = await Promise.all([
+        academicEmulationService.getRecordsWithStatus(selectedYear, 0, { force: true }),
+        academicEmulationService.getMovementBonusesWithStatus(selectedYear, 0, { force: true })
       ]);
-      setAllYearEmulationRecords(allYearEmu);
-      setAllYearMovementBonuses(allYearMovements);
-      showToast(`Đã đồng bộ dữ liệu thực tế từ Firestore cho Tháng ${selectedMonth}!`, 'success');
+      setAllYearEmulationRecords(allYearEmuRes.records);
+      setAllYearMovementBonuses(allYearMovementsRes.bonuses);
+      setDataLoadStatus(prev => ({
+        ...prev,
+        yearSource: allYearEmuRes.source,
+        isQuotaExceeded: allYearEmuRes.isQuotaExceeded,
+        message: allYearEmuRes.errorDetail?.message || prev.message
+      }));
+
+      if (allYearEmuRes.source === 'live') {
+        showToast(`Đã đồng bộ dữ liệu thực tế từ Firestore cho Tháng ${selectedMonth}!`, 'success');
+      } else if (allYearEmuRes.source === 'firestore_cache' || allYearEmuRes.source === 'idb_cache') {
+        showToast(
+          `Firestore đang vượt hạn mức đọc — đang hiển thị dữ liệu Tháng ${selectedMonth} từ bộ nhớ đệm trình duyệt (${allYearEmuRes.records.length} bản ghi).`,
+          'warning'
+        );
+      } else {
+        showToast(
+          allYearEmuRes.errorDetail?.message ||
+            'Không thể tải dữ liệu từ Firestore do vượt hạn mức đọc. Hãy dùng "Sao lưu & Khôi phục" để khôi phục từ bộ nhớ đệm hoặc file Word/JSON.',
+          'error'
+        );
+      }
     } catch (e) {
       const detail = classifyAcademicFirestoreError(e);
       showToast(`Lỗi khi đồng bộ dữ liệu thi đua tháng: ${detail.message}`, 'error');
     } finally {
       setLoading(false);
+    }
+  };
+
+  // --- SAO LƯU & KHÔI PHỤC DỮ LIỆU THI ĐUA HỌC TẬP ---
+  const handleOpenBackupModal = async () => {
+    setIsBackupModalOpen(true);
+    setParsedImport(null);
+    setImportFileName('');
+    setImportPasteText('');
+    setShowPasteRecovery(false);
+    setOverwriteExistingOnImport(false);
+    setLocalScanLoading(true);
+    try {
+      const scan = await academicEmulationService.scanLocalRecoveryCache(selectedYear);
+      setLocalScanResult(scan);
+    } catch (err) {
+      console.error('Lỗi quét bộ nhớ đệm:', err);
+    } finally {
+      setLocalScanLoading(false);
+    }
+  };
+
+  const handleScanLocalCache = async () => {
+    setLocalScanLoading(true);
+    try {
+      const scan = await academicEmulationService.scanLocalRecoveryCache(selectedYear);
+      setLocalScanResult(scan);
+      if (scan.totalRecords > 0) {
+        showToast(
+          `Tìm thấy ${scan.totalRecords} bản ghi thuộc ${scan.weeks.length} tuần trong bộ nhớ đệm trình duyệt!`,
+          'success'
+        );
+      } else {
+        showToast(
+          'Bộ nhớ đệm trên trình duyệt hiện tại chưa có bản ghi thi đua nào. Bạn có thể nhập từ file Word (.doc) hoặc JSON sao lưu.',
+          'warning'
+        );
+      }
+    } catch (err: any) {
+      showToast(err?.message || 'Lỗi khi quét bộ nhớ đệm trình duyệt.', 'error');
+    } finally {
+      setLocalScanLoading(false);
+    }
+  };
+
+  const applyRestoredRecordsToState = useCallback(
+    (restoredList: ClassAcademicEmulationRecord[], restoredMovements?: AcademicMovementBonusRecord[]) => {
+      const normYear = normalizeAcademicYear(selectedYear);
+      const recMap = new Map<string, ClassAcademicEmulationRecord>();
+      allYearEmulationRecords.forEach(r => {
+        if (r?.id) recMap.set(r.id, r);
+      });
+      restoredList.forEach(r => {
+        if (r?.id) recMap.set(r.id, r);
+      });
+      const mergedYear = Array.from(recMap.values());
+      setAllYearEmulationRecords(mergedYear);
+
+      if (restoredMovements && restoredMovements.length > 0) {
+        const mMap = new Map<string, AcademicMovementBonusRecord>();
+        allYearMovementBonuses.forEach(m => {
+          if (m?.id) mMap.set(m.id, m);
+        });
+        restoredMovements.forEach(m => {
+          if (m?.id) mMap.set(m.id, m);
+        });
+        setAllYearMovementBonuses(Array.from(mMap.values()));
+      }
+
+      // Refresh current week table if any restored record belongs to selectedWeek
+      const weekMap = new Map<string, ClassAcademicEmulationRecord>();
+      mergedYear
+        .filter(r => normalizeAcademicYear(r.schoolYear) === normYear && Number(r.weekNumber) === Number(selectedWeek))
+        .forEach(r => weekMap.set(r.classId, r));
+
+      if (weekMap.size > 0) {
+        const nextWeekList = emulationRecordsRef.current.map(r => weekMap.get(r.classId) || r);
+        emulationRecordsRef.current = nextWeekList;
+        setEmulationRecords(nextWeekList);
+      }
+
+      setDataLoadStatus(prev => ({
+        ...prev,
+        source: prev.source === 'error_empty' ? 'idb_cache' : prev.source,
+        yearSource: prev.yearSource === 'error_empty' ? 'idb_cache' : prev.yearSource
+      }));
+      setLoadErrorMessage(null);
+    },
+    [allYearEmulationRecords, allYearMovementBonuses, selectedYear, selectedWeek]
+  );
+
+  const handleLoadLocalCacheIntoUi = () => {
+    if (!localScanResult || localScanResult.totalRecords === 0) return;
+    const allFoundRecords = localScanResult.weeks.flatMap(w => w.records);
+    const allFoundMovements = localScanResult.weeks.flatMap(w => w.movements);
+    applyRestoredRecordsToState(allFoundRecords, allFoundMovements);
+    showToast(
+      `Đã nạp an toàn ${allFoundRecords.length} bản ghi (${localScanResult.weeks.map(w => `T${w.weekNumber}`).join(', ')}) từ bộ nhớ đệm vào giao diện!`,
+      'success'
+    );
+    setIsBackupModalOpen(false);
+  };
+
+  const handleExportJsonBackup = () => {
+    const normYear = normalizeAcademicYear(selectedYear);
+    const payload: AcademicBackupPayload = {
+      schemaVersion: 1,
+      exportedAt: new Date().toISOString(),
+      schoolYear: normYear,
+      records: allYearEmulationRecords,
+      movementBonuses: allYearMovementBonuses,
+      config: emulationConfig,
+      classificationConfig
+    };
+    const json = JSON.stringify(payload, null, 2);
+    const blob = new Blob([json], { type: 'application/json;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    link.href = url;
+    link.download = `Sao_luu_thi_dua_hoc_tap_${normYear}_${dateStamp}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+    showToast(`Đã xuất file sao lưu JSON (${allYearEmulationRecords.length} bản ghi năm ${normYear})!`, 'success');
+  };
+
+  const handleRecoveryFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setImportFileName(file.name);
+    try {
+      const text = await file.text();
+      const parsed = parseBackupFileContent(
+        text,
+        classes,
+        selectedYear,
+        selectedWeek,
+        emulationConfig,
+        classificationConfig
+      );
+      setParsedImport(parsed);
+      if (parsed.records.length === 0 && parsed.warnings.length > 0) {
+        showToast(parsed.warnings[0], 'warning');
+      }
+    } catch (err: any) {
+      showToast(`Không thể đọc tệp "${file.name}": ${err?.message || 'Lỗi định dạng'}`, 'error');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleParsePastedRecovery = () => {
+    if (!importPasteText.trim()) {
+      showToast('Vui lòng dán nội dung bảng HTML hoặc JSON vào ô trước.', 'warning');
+      return;
+    }
+    const parsed = parseBackupFileContent(
+      importPasteText,
+      classes,
+      selectedYear,
+      selectedWeek,
+      emulationConfig,
+      classificationConfig
+    );
+    setImportFileName('Nội dung dán trực tiếp');
+    setParsedImport(parsed);
+    if (parsed.records.length === 0 && parsed.warnings.length > 0) {
+      showToast(parsed.warnings[0], 'warning');
+    }
+  };
+
+  const handleConfirmNonDestructiveImport = async () => {
+    if (!parsedImport || parsedImport.records.length === 0) return;
+    setIsImporting(true);
+    try {
+      const res = await academicEmulationService.importRecordsNonDestructive({
+        schoolYear: selectedYear,
+        recordsToImport: parsedImport.records,
+        existingRecords: allYearEmulationRecords,
+        config: emulationConfig,
+        classificationConfig,
+        editor: editorInfo,
+        overwriteExisting: overwriteExistingOnImport,
+        saveLocalOnlyIfQuotaExceeded: true
+      });
+
+      applyRestoredRecordsToState(res.mergedRecords, parsedImport.movementBonuses);
+
+      if (res.restoredToIdbCount === 0 && res.skippedExistingCount > 0) {
+        showToast(
+          `Tất cả ${res.skippedExistingCount} bản ghi trong tệp đã tồn tại nên được giữ nguyên (không ghi đè).`,
+          'warning'
+        );
+      } else if (res.writtenToFirestoreCount > 0) {
+        showToast(
+          `Khôi phục thành công ${res.writtenToFirestoreCount} bản ghi lên Firestore và IndexedDB (Bỏ qua trùng: ${res.skippedExistingCount}).`,
+          'success'
+        );
+        setIsBackupModalOpen(false);
+      } else {
+        showToast(
+          `Đã khôi phục an toàn ${res.restoredToIdbCount} bản ghi vào bộ nhớ đệm trình duyệt (IndexedDB) và hiển thị ngay trên bảng. Firestore hiện hết quota đọc/ghi — hãy bấm đồng bộ lại sau khi hạn mức đặt lại.`,
+          'warning'
+        );
+        setIsBackupModalOpen(false);
+      }
+    } catch (err: any) {
+      showToast(err?.message || 'Lỗi khi khôi phục dữ liệu.', 'error');
+    } finally {
+      setIsImporting(false);
     }
   };
 
@@ -1866,7 +2249,7 @@ export default function AcademicTrackingPage() {
 
         <button
           type="button"
-          onClick={() => requestGuardedChange('tải lại dữ liệu từ Firestore', () => loadData())}
+          onClick={() => requestGuardedChange('tải lại dữ liệu từ Firestore', () => loadData({ force: true }))}
           className="p-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded-xl border border-slate-700 ml-auto cursor-pointer"
           title="Tải lại dữ liệu từ Firestore"
         >
@@ -1997,11 +2380,22 @@ export default function AcademicTrackingPage() {
                   <span>Cấu hình xếp loại</span>
                 </button>
               )}
+              {(isAdmin || moduleCanEdit || moduleCanExport) && (
+                <button
+                  type="button"
+                  onClick={handleOpenBackupModal}
+                  className="px-3 py-1.5 bg-cyan-700 hover:bg-cyan-800 text-white text-xs font-bold rounded-xl shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
+                  title="Quét bộ nhớ đệm trình duyệt, xuất JSON sao lưu hoặc khôi phục từ file Word/JSON"
+                >
+                  <Database size={14} />
+                  <span>Sao lưu &amp; Khôi phục</span>
+                </button>
+              )}
               {(isAdmin || moduleCanEdit) && (
                 <button
                   type="button"
                   onClick={handleManualSaveAllWeek}
-                  disabled={isWeekLocked || saveStatus === 'saving' || emulationRecords.length === 0}
+                  disabled={isWeekLocked || saveStatus === 'saving' || emulationRecords.length === 0 || isSaveBlockedByLoadError}
                   className={`px-4 py-2 text-xs font-black rounded-xl shadow-md transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed ${
                     saveStatus === 'error'
                       ? 'bg-rose-600 hover:bg-rose-700 text-white'
@@ -2010,7 +2404,9 @@ export default function AcademicTrackingPage() {
                       : 'bg-indigo-600 hover:bg-indigo-700 text-white'
                   }`}
                   title={
-                    isWeekLocked
+                    isSaveBlockedByLoadError
+                      ? 'Đang khóa nút lưu đè để bảo vệ dữ liệu trên máy chủ do lỗi tải Firestore'
+                      : isWeekLocked
                       ? `Tuần ${selectedWeek} đang khóa — mở khóa để chỉnh sửa và lưu`
                       : `Lưu toàn bộ ${emulationRecords.length} lớp của Tuần ${selectedWeek} lên Firebase Firestore`
                   }
@@ -2092,14 +2488,50 @@ export default function AcademicTrackingPage() {
                 {(isAdmin || moduleCanLock) && (
                   <button
                     type="button"
-                    disabled={isLockActionPending || saveStatus === 'saving'}
+                    disabled={isLockActionPending || saveStatus === 'saving' || isSaveBlockedByLoadError}
                     onClick={handleSaveAndLockWeek}
-                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-md cursor-pointer flex items-center gap-1.5 transition-all disabled:opacity-60"
+                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-md cursor-pointer flex items-center gap-1.5 transition-all disabled:opacity-60 disabled:cursor-not-allowed"
                   >
                     {isLockActionPending ? <Loader2 size={15} className="animate-spin" /> : <Lock size={15} />}
                     <span>Lưu và Khóa Tuần {selectedWeek}</span>
                   </button>
                 )}
+              </div>
+            )}
+
+            {/* Cache Provenance Banner (Firestore Quota Fallback Active) */}
+            {(dataLoadStatus.source === 'firestore_cache' || dataLoadStatus.source === 'idb_cache') && (
+              <div className="p-3.5 bg-amber-50 border border-amber-300 rounded-2xl flex flex-wrap items-center justify-between gap-3 text-xs text-amber-950">
+                <div className="flex items-start gap-2.5">
+                  <HardDrive size={18} className="text-amber-700 shrink-0 mt-0.5" />
+                  <div className="space-y-0.5">
+                    <p className="font-black text-amber-950">
+                      Đang hiển thị dữ liệu từ bộ nhớ đệm trình duyệt (
+                      {dataLoadStatus.source === 'firestore_cache' ? 'Firestore Offline Cache' : 'IndexedDB Mirror'})
+                    </p>
+                    <p className="text-amber-900 leading-relaxed">
+                      Firebase Firestore hiện vượt hạn mức đọc miễn phí trong ngày (resource-exhausted). Toàn bộ dữ liệu đã lưu trên máy chủ <strong>KHÔNG bị xóa</strong> và sẽ đồng bộ lại sau 15:00 giờ VN (hoặc khi nâng cấp gói Blaze).
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleOpenBackupModal}
+                    className="px-3 py-1.5 bg-white hover:bg-amber-100 text-amber-900 font-bold rounded-xl border border-amber-300 shadow-xs cursor-pointer flex items-center gap-1.5"
+                  >
+                    <Database size={13} />
+                    <span>Sao lưu &amp; Khôi phục</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => loadData({ force: true })}
+                    className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-xl shadow-xs cursor-pointer flex items-center gap-1.5"
+                  >
+                    <RefreshCw size={13} />
+                    <span>Thử đồng bộ lại</span>
+                  </button>
+                </div>
               </div>
             )}
 
@@ -2172,7 +2604,7 @@ export default function AcademicTrackingPage() {
                   <button
                     type="button"
                     onClick={handleManualSaveAllWeek}
-                    disabled={saveStatus === 'saving' || emulationRecords.length === 0}
+                    disabled={saveStatus === 'saving' || emulationRecords.length === 0 || isSaveBlockedByLoadError}
                     className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-black rounded-xl shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
                   >
                     {saveStatus === 'saving' ? (
@@ -2195,10 +2627,12 @@ export default function AcademicTrackingPage() {
                     <p className="font-black text-rose-900">
                       {saveStatus === 'error'
                         ? 'Cảnh báo: Chưa thể ghi xác nhận lên cơ sở dữ liệu Firestore'
-                        : 'Cảnh báo: Không thể tải dữ liệu mới nhất từ Firestore'}
+                        : `Firestore vượt hạn mức đọc (resource-exhausted) — không thể xác nhận dữ liệu Tuần ${selectedWeek}`}
                     </p>
                     <p className="text-rose-800 leading-relaxed">
-                      {saveStatus === 'error' ? lastSaveSummary?.errorSummary : loadErrorMessage}
+                      {saveStatus === 'error'
+                        ? lastSaveSummary?.errorSummary
+                        : `${loadErrorMessage} Dữ liệu trên máy chủ KHÔNG bị xóa. KHÔNG bấm lưu đè lúc này; hãy quét bộ nhớ đệm trình duyệt hoặc khôi phục từ file Word/JSON, hoặc thử đồng bộ lại sau 15:00 giờ VN (00:00 PST).`}
                     </p>
                     {saveStatus === 'error' && lastSaveSummary && lastSaveSummary.failures.length > 0 && (
                       <p className="text-[11px] font-semibold text-rose-700">
@@ -2209,13 +2643,25 @@ export default function AcademicTrackingPage() {
                     )}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={saveStatus === 'error' ? handleManualSaveAllWeek : loadData}
-                  className="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl shadow-xs cursor-pointer shrink-0"
-                >
-                  {saveStatus === 'error' ? 'Nhấn lưu lại ngay' : 'Tải lại từ Firestore'}
-                </button>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {saveStatus !== 'error' && (
+                    <button
+                      type="button"
+                      onClick={handleOpenBackupModal}
+                      className="px-3.5 py-2 bg-white hover:bg-rose-100 text-rose-900 border border-rose-300 font-bold rounded-xl shadow-xs cursor-pointer flex items-center gap-1.5"
+                    >
+                      <Database size={14} />
+                      <span>Quét Cache / Khôi phục file</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={saveStatus === 'error' ? handleManualSaveAllWeek : () => loadData({ force: true })}
+                    className="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl shadow-xs cursor-pointer"
+                  >
+                    {saveStatus === 'error' ? 'Nhấn lưu lại ngay' : 'Thử đồng bộ lại'}
+                  </button>
+                </div>
               </div>
             ) : null}
           </div>
@@ -2647,6 +3093,17 @@ export default function AcademicTrackingPage() {
                     <span>Cấu hình xếp loại</span>
                   </button>
                 )}
+                {(isAdmin || moduleCanEdit || moduleCanExport) && (
+                  <button
+                    type="button"
+                    onClick={handleOpenBackupModal}
+                    className="px-3 py-1.5 bg-cyan-700 hover:bg-cyan-800 text-white text-xs font-bold rounded-xl shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
+                    title="Quét bộ nhớ đệm trình duyệt, xuất JSON sao lưu hoặc khôi phục từ file Word/JSON"
+                  >
+                    <Database size={14} />
+                    <span>Sao lưu &amp; Khôi phục</span>
+                  </button>
+                )}
                 {(isAdmin || moduleCanExport) && (
                   <>
                     <button
@@ -2679,6 +3136,56 @@ export default function AcademicTrackingPage() {
                 )}
               </div>
             </div>
+
+            {/* Monthly Cache/Error Banner */}
+            {dataLoadStatus.yearSource === 'error_empty' ? (
+              <div className="p-3.5 bg-rose-50 border border-rose-300 rounded-2xl flex flex-wrap items-center justify-between gap-3 text-xs text-rose-950 no-print">
+                <div className="flex items-start gap-2.5">
+                  <AlertTriangle size={18} className="text-rose-600 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-black text-rose-900">
+                      Chưa thể tải dữ liệu năm học từ Firestore (vượt hạn mức đọc trong ngày)
+                    </p>
+                    <p className="text-rose-800 mt-0.5">
+                      Dữ liệu các tuần 9, 10, 11, 12, 13 trên máy chủ KHÔNG bị xóa. Bạn có thể bấm “Sao lưu &amp; Khôi phục” để quét bộ nhớ đệm hoặc nhập lại từ file Word (.doc) / JSON đã xuất trước đó.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleOpenBackupModal}
+                    className="px-3.5 py-2 bg-white hover:bg-rose-100 text-rose-900 border border-rose-300 font-bold rounded-xl cursor-pointer flex items-center gap-1.5"
+                  >
+                    <Database size={14} />
+                    <span>Sao lưu &amp; Khôi phục</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleBatchInitializeMonthWeeks}
+                    className="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl cursor-pointer"
+                  >
+                    Thử đồng bộ lại
+                  </button>
+                </div>
+              </div>
+            ) : (dataLoadStatus.yearSource === 'firestore_cache' || dataLoadStatus.yearSource === 'idb_cache') ? (
+              <div className="p-3 bg-amber-50 border border-amber-300 rounded-2xl flex flex-wrap items-center justify-between gap-3 text-xs text-amber-950 no-print">
+                <div className="flex items-center gap-2">
+                  <HardDrive size={16} className="text-amber-700 shrink-0" />
+                  <span>
+                    Đang tổng hợp Tháng {selectedMonth} từ bộ nhớ đệm trình duyệt ({allYearEmulationRecords.length} bản ghi tuần) do Firestore vượt hạn mức đọc trong ngày.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleOpenBackupModal}
+                  className="px-3 py-1.5 bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 font-bold rounded-xl cursor-pointer"
+                >
+                  Sao lưu JSON / Khôi phục
+                </button>
+              </div>
+            ) : null}
 
             {/* Bộ chọn tháng và danh sách các tuần trong tháng */}
             <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl flex flex-col md:flex-row md:items-center justify-between gap-4 text-xs">
@@ -3941,6 +4448,293 @@ export default function AcademicTrackingPage() {
         onSaveConfig={handleSaveClassificationConfig}
         onApplyToLockedWeeks={handleApplyClassificationToLockedWeeks}
       />
+
+      {/* MODAL SAO LƯU & KHÔI PHỤC DỮ LIỆU THI ĐUA HỌC TẬP (AN TOÀN, KHÔNG GHI ĐÈ MÙ) */}
+      {isBackupModalOpen && (
+        <div className="fixed inset-0 z-[1200] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+          <div className="bg-white rounded-[24px] max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200">
+            <div className="shrink-0 flex items-center justify-between px-6 py-4 bg-gradient-to-r from-cyan-800 to-blue-800 text-white">
+              <div className="flex items-center gap-2.5">
+                <Database size={20} className="text-cyan-200" />
+                <div>
+                  <h3 className="font-black text-base uppercase tracking-tight">
+                    Sao lưu &amp; Khôi phục dữ liệu thi đua học tập ({selectedYear})
+                  </h3>
+                  <p className="text-[11px] text-cyan-100">
+                    Quét bộ nhớ đệm trình duyệt (0 lượt đọc Firestore) • Xuất JSON • Nhập lại từ File Word (.doc/.html) hoặc JSON
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsBackupModalOpen(false)}
+                className="p-1.5 rounded-lg hover:bg-white/15 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-6 space-y-5 text-xs">
+              {/* PHẦN 1: QUÉT BỘ NHỚ ĐỆM TRÌNH DUYỆT */}
+              <div className="rounded-2xl border border-cyan-200 bg-cyan-50/50 p-4 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <h4 className="font-black text-cyan-950 text-sm flex items-center gap-1.5">
+                      <HardDrive size={16} className="text-cyan-700" />
+                      1. Quét bộ nhớ đệm trình duyệt (0 lượt đọc Firestore)
+                    </h4>
+                    <p className="text-cyan-900 mt-0.5">
+                      Tìm lại các bản ghi Tuần 9, 10, 11, 12, 13 đã lưu trong Firestore Offline Cache và IndexedDB trên máy này ngay cả khi hết quota.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleScanLocalCache}
+                    disabled={localScanLoading}
+                    className="px-3.5 py-2 bg-cyan-700 hover:bg-cyan-800 text-white font-bold rounded-xl shadow-xs flex items-center gap-1.5 cursor-pointer shrink-0 disabled:opacity-60"
+                  >
+                    {localScanLoading ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
+                    <span>Quét lại bộ nhớ đệm</span>
+                  </button>
+                </div>
+
+                {localScanLoading ? (
+                  <div className="p-4 bg-white rounded-xl border border-cyan-100 text-center text-slate-500 font-semibold">
+                    Đang quét Firestore Offline Cache &amp; IndexedDB...
+                  </div>
+                ) : localScanResult ? (
+                  <div className="bg-white rounded-xl border border-cyan-200 p-3.5 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="px-2.5 py-1 rounded-lg bg-cyan-100 text-cyan-950 font-black">
+                          Tổng: {localScanResult.totalRecords} bản ghi ({localScanResult.weeks.length} tuần)
+                        </span>
+                        {localScanResult.totalMovements > 0 && (
+                          <span className="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-900 font-bold">
+                            +{localScanResult.totalMovements} mục thưởng phong trào
+                          </span>
+                        )}
+                      </div>
+                      {localScanResult.totalRecords > 0 && (
+                        <button
+                          type="button"
+                          onClick={handleLoadLocalCacheIntoUi}
+                          className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black rounded-xl shadow-xs cursor-pointer"
+                        >
+                          Nạp ngay vào giao diện
+                        </button>
+                      )}
+                    </div>
+
+                    {localScanResult.weeks.length > 0 ? (
+                      <div className="flex flex-wrap gap-1.5">
+                        {localScanResult.weeks.map(w => {
+                          const isTargetLostRange = w.weekNumber >= 9 && w.weekNumber <= 13;
+                          return (
+                            <span
+                              key={w.weekNumber}
+                              className={`px-2.5 py-1 rounded-lg border font-bold ${
+                                isTargetLostRange
+                                  ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                                  : 'bg-slate-50 border-slate-200 text-slate-700'
+                              }`}
+                              title={`Nguồn: ${w.sources.join(', ')}`}
+                            >
+                              Tuần {w.weekNumber} ({w.records.length} lớp)
+                            </span>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="text-slate-500 italic">
+                        Không tìm thấy bản ghi thi đua nào trong bộ nhớ đệm của trình duyệt hiện tại (có thể do trình duyệt mới hoặc chưa từng mở các tuần đó trên máy này).
+                      </p>
+                    )}
+                  </div>
+                ) : null}
+              </div>
+
+              {/* PHẦN 2: XUẤT SAO LƯU JSON */}
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h4 className="font-black text-emerald-950 text-sm flex items-center gap-1.5">
+                    <Download size={16} className="text-emerald-700" />
+                    2. Xuất sao lưu JSON dự phòng ngoại tuyến
+                  </h4>
+                  <p className="text-emerald-900 mt-0.5">
+                    Tải xuống toàn bộ <strong>{allYearEmulationRecords.length}</strong> bản ghi tuần và <strong>{allYearMovementBonuses.length}</strong> mục thưởng phong trào năm học {selectedYear} hiện có trên giao diện.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleExportJsonBackup}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-black rounded-xl shadow-xs flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <Download size={15} />
+                  <span>Xuất sao lưu JSON</span>
+                </button>
+              </div>
+
+              {/* PHẦN 3: KHÔI PHỤC TỪ FILE WORD (.doc/.html) HOẶC JSON */}
+              <div className="rounded-2xl border border-blue-200 bg-blue-50/40 p-4 space-y-3">
+                <div>
+                  <h4 className="font-black text-blue-950 text-sm flex items-center gap-1.5">
+                    <Upload size={16} className="text-blue-700" />
+                    3. Khôi phục từ File JSON hoặc File Word (.doc / .html) đã xuất
+                  </h4>
+                  <p className="text-blue-900 mt-0.5">
+                    Hỗ trợ khôi phục trực tiếp từ file <strong>Word (.doc / .html)</strong> đã xuất từ module <em>Theo dõi học tập</em> (bảng Tuần 17 cột hoặc bảng Tháng nhiều tuần), file <em>Kết quả tổng hợp tuần</em>, hoặc file sao lưu JSON.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <label className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-black rounded-xl shadow-xs cursor-pointer">
+                    <Upload size={15} />
+                    <span>Chọn file .json / .doc / .html</span>
+                    <input
+                      type="file"
+                      accept=".json,.doc,.html,.htm"
+                      onChange={handleRecoveryFileSelected}
+                      className="hidden"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setShowPasteRecovery(v => !v)}
+                    className="px-3.5 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-bold rounded-xl cursor-pointer"
+                  >
+                    {showPasteRecovery ? 'Ẩn ô dán nội dung' : 'Hoặc dán HTML / JSON'}
+                  </button>
+                  {importFileName && (
+                    <span className="text-slate-700 font-bold">
+                      Đã chọn: <strong className="text-blue-900">{importFileName}</strong>
+                    </span>
+                  )}
+                </div>
+
+                {showPasteRecovery && (
+                  <div className="space-y-2 bg-white p-3 rounded-xl border border-blue-200">
+                    <textarea
+                      value={importPasteText}
+                      onChange={e => setImportPasteText(e.target.value)}
+                      rows={4}
+                      placeholder="Dán nội dung mã HTML từ file Word (.doc/.html) hoặc chuỗi JSON sao lưu vào đây..."
+                      className="w-full p-2.5 border border-slate-300 rounded-xl text-xs font-mono outline-none focus:border-blue-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleParsePastedRecovery}
+                      className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl cursor-pointer"
+                    >
+                      Phân tích nội dung đã dán
+                    </button>
+                  </div>
+                )}
+
+                {parsedImport && (
+                  <div className="bg-white rounded-xl border border-blue-200 p-3.5 space-y-3">
+                    {parsedImport.warnings.length > 0 && (
+                      <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-amber-900 space-y-1">
+                        {parsedImport.warnings.map((w, i) => (
+                          <p key={i}>• {w}</p>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="font-bold text-slate-800">
+                        Phát hiện: <strong className="text-blue-800">{parsedImport.records.length}</strong> bản ghi lớp
+                        {parsedImport.detectedWeekNumber ? ` (Tuần ${parsedImport.detectedWeekNumber})` : ''}
+                        {parsedImport.detectedMonthNumber ? ` • Tháng ${parsedImport.detectedMonthNumber}` : ''}
+                      </div>
+                      <label className="inline-flex items-center gap-2 font-bold text-slate-700 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={overwriteExistingOnImport}
+                          onChange={e => setOverwriteExistingOnImport(e.target.checked)}
+                          className="rounded border-slate-300"
+                        />
+                        <span>Ghi đè bản ghi đã tồn tại (mặc định KHÔNG ghi đè)</span>
+                      </label>
+                    </div>
+
+                    {parsedImport.records.length > 0 && (
+                      <div className="max-h-52 overflow-y-auto border border-slate-200 rounded-xl">
+                        <table className="w-full text-left border-collapse text-xs">
+                          <thead className="bg-slate-100 sticky top-0 font-bold text-slate-700">
+                            <tr>
+                              <th className="py-2 px-2.5">Tuần</th>
+                              <th className="py-2 px-2.5">Lớp</th>
+                              <th className="py-2 px-2.5 text-center">Tổng điểm</th>
+                              <th className="py-2 px-2.5 text-center">Xếp loại</th>
+                              <th className="py-2 px-2.5 text-center">Trạng thái</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {parsedImport.records.map(rec => {
+                              const exists = allYearEmulationRecords.some(
+                                ex =>
+                                  ex.classId === rec.classId &&
+                                  Number(ex.weekNumber) === Number(rec.weekNumber) &&
+                                  (ex.updatedAt || (ex.totalScore ?? 0) !== 0)
+                              );
+                              return (
+                                <tr key={rec.id} className="hover:bg-slate-50">
+                                  <td className="py-1.5 px-2.5 font-bold">Tuần {rec.weekNumber}</td>
+                                  <td className="py-1.5 px-2.5 font-black text-blue-900">{rec.className}</td>
+                                  <td className="py-1.5 px-2.5 text-center font-black">{rec.totalScore} đ</td>
+                                  <td className="py-1.5 px-2.5 text-center">
+                                    {rec.classification || classifyAcademicScore(rec.totalScore || 0, classificationConfig)}
+                                  </td>
+                                  <td className="py-1.5 px-2.5 text-center">
+                                    {exists ? (
+                                      <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 font-bold text-[10px]">
+                                        {overwriteExistingOnImport ? 'Sẽ ghi đè' : 'Đã có (bỏ qua)'}
+                                      </span>
+                                    ) : (
+                                      <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 font-bold text-[10px]">
+                                        Mới (sẽ khôi phục)
+                                      </span>
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+
+                    {parsedImport.records.length > 0 && (
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={handleConfirmNonDestructiveImport}
+                          disabled={isImporting}
+                          className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-black rounded-xl shadow-md flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                        >
+                          {isImporting ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle2 size={14} />}
+                          <span>Khôi phục dữ liệu an toàn</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="shrink-0 flex items-center justify-end px-6 py-3.5 bg-slate-50 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setIsBackupModalOpen(false)}
+                className="px-5 py-2 bg-slate-800 hover:bg-slate-900 text-white font-bold rounded-xl text-xs cursor-pointer"
+              >
+                Đóng
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowUpRight,
   Award,
   BookOpen,
@@ -11,6 +12,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  CloudOff,
+  Database,
   Download,
   Edit3,
   Eye,
@@ -18,6 +21,7 @@ import {
   FileText,
   Filter,
   Gift,
+  HardDrive,
   History,
   Info,
   Layers,
@@ -37,8 +41,9 @@ import {
 import { useAuth } from '../store/AuthContext';
 import { usePermission } from '../hooks/usePermission';
 import { homeroomService } from '../services/homeroomService';
-import { youthDisciplineService } from '../services/youthDisciplineService';
-import { academicEmulationService } from '../services/academicEmulationService';
+import { youthDisciplineService, YouthLoadSource } from '../services/youthDisciplineService';
+import { academicEmulationService, AcademicLoadSource } from '../services/academicEmulationService';
+import { triggerManualSyncReset } from '../utils/firestoreQuotaManager';
 import { classificationService } from '../services/classificationService';
 import {
   buildCombinedClassificationDocId,
@@ -135,6 +140,27 @@ function getClassificationPillStyle(name: string, color?: string): React.CSSProp
   };
 }
 
+function readCachedStudentsSnapshot(): Student[] {
+  if (typeof window === 'undefined' || !window.localStorage) return [];
+  try {
+    const raw = window.localStorage.getItem('homeroom_cached_students');
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as Student[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+interface CombinedSourceStatus {
+  academicSource: AcademicLoadSource;
+  academicQuota: boolean;
+  academicError: string | null;
+  disciplineSource: YouthLoadSource;
+  disciplineQuota: boolean;
+  disciplineError: string | null;
+}
+
 export default function CombinedEmulation() {
   const { user } = useAuth();
   const { isAdmin, isBGH, canCreate, canEdit, canLock, canExport } = usePermission();
@@ -211,6 +237,14 @@ export default function CombinedEmulation() {
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [saving, setSaving] = useState<boolean>(false);
   const [toast, setToast] = useState<{ type: 'success' | 'error' | 'info'; message: string } | null>(null);
+  const [sourceStatus, setSourceStatus] = useState<CombinedSourceStatus>({
+    academicSource: 'firestore_server',
+    academicQuota: false,
+    academicError: null,
+    disciplineSource: 'server',
+    disciplineQuota: false,
+    disciplineError: null
+  });
 
   // Chọn tháng tính trong kỳ HK1 / HK2 / Cả năm (mặc định tự nhận các tháng có dữ liệu)
   const [customHk1Months, setCustomHk1Months] = useState<number[] | null>(null);
@@ -257,6 +291,7 @@ export default function CombinedEmulation() {
 
   const loadAllData = useCallback(async (forceRefresh = false) => {
     if (forceRefresh) {
+      triggerManualSyncReset();
       setRefreshing(true);
     } else {
       setLoading(true);
@@ -269,24 +304,25 @@ export default function CombinedEmulation() {
         loadedCombinedClassifConfig,
         loadedCriteria,
         loadedDiscSettings,
-        loadedViolations,
+        discResult,
         loadedDiscWeeklyLocks,
         loadedAcadConfig,
-        loadedAcadRecords,
+        acadResult,
         loadedBonuses,
         loadedLocks,
         loadedLogs
       ] = await Promise.all([
         homeroomService.getClasses(forceRefresh),
-        homeroomService.getStudents(forceRefresh),
+        // Đọc danh sách học sinh từ cache trình duyệt để tránh quét ~1.236 docs không cần thiết mỗi lần mở trang
+        Promise.resolve(readCachedStudentsSnapshot()),
         classificationService.getClassifications(selectedYear, false),
         combinedEmulationService.getClassificationConfig(selectedYear, forceRefresh),
         youthDisciplineService.getCriteria(forceRefresh),
         youthDisciplineService.getSettings(selectedYear),
-        youthDisciplineService.getViolations({ schoolYear: selectedYear, forceRefresh }),
+        youthDisciplineService.getViolationsWithStatus({ schoolYear: selectedYear, forceRefresh }),
         youthDisciplineService.getAllWeeklyLocks(selectedYear, forceRefresh),
         academicEmulationService.getConfig(selectedYear, { force: forceRefresh }),
-        academicEmulationService.getRecords(selectedYear, 0, { force: forceRefresh }),
+        academicEmulationService.getRecordsWithStatus(selectedYear, 0, { force: forceRefresh }),
         combinedEmulationService.getBonusesForYear(selectedYear, forceRefresh),
         combinedEmulationService.getLocksForYear(selectedYear, forceRefresh),
         combinedEmulationService.getBonusLogsForYear(selectedYear, forceRefresh)
@@ -300,13 +336,30 @@ export default function CombinedEmulation() {
       }
       setCriteria(loadedCriteria || []);
       if (loadedDiscSettings) setDisciplineSettings(loadedDiscSettings);
-      setViolations(loadedViolations || []);
+      setViolations(discResult.violations || []);
       setDisciplineWeeklyLocks(loadedDiscWeeklyLocks || {});
       if (loadedAcadConfig) setAcademicConfig(loadedAcadConfig);
-      setAcademicRecords(loadedAcadRecords || []);
+      setAcademicRecords(acadResult.records || []);
       setBonuses(loadedBonuses || []);
       setLocksByMonth(loadedLocks || {});
       setBonusLogs(loadedLogs || []);
+
+      const nextStatus: CombinedSourceStatus = {
+        academicSource: acadResult.source,
+        academicQuota: acadResult.isQuotaExceeded,
+        academicError: acadResult.errorDetail?.message || null,
+        disciplineSource: discResult.status.source,
+        disciplineQuota: discResult.status.isQuotaExceeded,
+        disciplineError: discResult.status.errorMessage || null
+      };
+      setSourceStatus(nextStatus);
+
+      if (nextStatus.academicSource === 'error_empty' || nextStatus.disciplineSource === 'error_empty') {
+        showToast(
+          'error',
+          'Firestore đang vượt hạn mức đọc miễn phí (resource-exhausted). Không thể tải dữ liệu mới từ máy chủ.'
+        );
+      }
     } catch (err: any) {
       console.error('Error loading combined emulation data:', err);
       showToast('error', err?.message || 'Không thể tải dữ liệu thi đua tổng hợp. Vui lòng thử lại.');
@@ -1325,6 +1378,77 @@ export default function CombinedEmulation() {
         })}
       </div>
 
+      {/* BANNER TRẠNG THÁI ĐỒNG BỘ FIRESTORE / BỘ NHỚ ĐỆM */}
+      {!loading &&
+        (sourceStatus.academicSource === 'error_empty' ||
+          sourceStatus.disciplineSource === 'error_empty') && (
+          <div className="rounded-2xl border-2 border-rose-300 bg-rose-50 px-4 py-3.5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0 mt-0.5">
+                <CloudOff size={18} />
+              </div>
+              <div className="text-xs text-rose-950 space-y-1 leading-relaxed">
+                <p className="font-black text-rose-900 text-sm">
+                  Cảnh báo đồng bộ Firestore (resource-exhausted) — Dữ liệu trên máy chủ KHÔNG bị xóa
+                </p>
+                <p>
+                  {sourceStatus.academicSource === 'error_empty' && (
+                    <span className="block">
+                      • <strong>Nguồn Học tập:</strong> Không đọc được dữ liệu từ Firestore và chưa có bản lưu trên trình duyệt này.{' '}
+                      {sourceStatus.academicError || ''}
+                    </span>
+                  )}
+                  {sourceStatus.disciplineSource === 'error_empty' && (
+                    <span className="block">
+                      • <strong>Nguồn Đoàn TN – Nền nếp:</strong> Không đọc được dữ liệu từ Firestore và chưa có bản lưu trên trình duyệt này.{' '}
+                      {sourceStatus.disciplineError || ''}
+                    </span>
+                  )}
+                  <span className="block font-semibold text-rose-900 mt-1">
+                    Trạng thái &ldquo;Lỗi đồng bộ&rdquo; bên dưới là do hết hạn mức đọc Firebase Spark (reset lúc 15:00 giờ VN), KHÔNG phải lớp chưa nhập điểm. Để khôi phục ngay dữ liệu học tập Tuần 9–13 từ file Word (.doc) hoặc bộ nhớ đệm, vui lòng mở module <strong>Theo dõi học tập → Sao lưu &amp; Khôi phục</strong>.
+                  </span>
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadAllData(true)}
+              disabled={refreshing}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shadow-xs transition-colors cursor-pointer shrink-0 disabled:opacity-60"
+            >
+              <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} />
+              Thử đồng bộ lại
+            </button>
+          </div>
+        )}
+
+      {!loading &&
+        sourceStatus.academicSource !== 'error_empty' &&
+        sourceStatus.disciplineSource !== 'error_empty' &&
+        (sourceStatus.academicSource !== 'firestore_server' ||
+          sourceStatus.disciplineSource !== 'server') && (
+          <div className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="flex items-start gap-2.5 text-xs text-amber-950">
+              <HardDrive size={16} className="text-amber-700 shrink-0 mt-0.5" />
+              <div className="leading-relaxed">
+                <span className="font-extrabold">Đang hiển thị dữ liệu từ bộ nhớ đệm trình duyệt (Cache / IndexedDB)</span>{' '}
+                do máy chủ Firestore đang tạm giới hạn lượt đọc
+                {sourceStatus.academicQuota || sourceStatus.disciplineQuota ? ' (hết quota miễn phí trong ngày)' : ''}.{' '}
+                Số liệu đã lưu trước đó vẫn được bảo toàn nguyên vẹn.
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadAllData(true)}
+              disabled={refreshing}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer shrink-0 disabled:opacity-60"
+            >
+              <RefreshCw size={13} className={refreshing ? 'animate-spin' : ''} />
+              Đồng bộ máy chủ
+            </button>
+          </div>
+        )}
+
       {/* LOADING STATE */}
       {loading ? (
         <div className="bg-white rounded-2xl border border-slate-200 p-14 flex flex-col items-center justify-center text-center">
@@ -1442,11 +1566,15 @@ export default function CombinedEmulation() {
                       className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border ${
                         weeklyResult.stats.hasDisciplineWeekData
                           ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                          : 'bg-amber-50 text-amber-800 border-amber-200'
+                          : sourceStatus.disciplineSource === 'error_empty'
+                            ? 'bg-rose-50 text-rose-800 border-rose-200'
+                            : 'bg-amber-50 text-amber-800 border-amber-200'
                       }`}
                     >
                       {weeklyResult.stats.hasDisciplineWeekData ? (
                         <CheckCircle2 size={13} className="text-emerald-600" />
+                      ) : sourceStatus.disciplineSource === 'error_empty' ? (
+                        <AlertTriangle size={13} className="text-rose-600" />
                       ) : (
                         <AlertCircle size={13} className="text-amber-600" />
                       )}
@@ -1455,7 +1583,9 @@ export default function CombinedEmulation() {
                         ? 'Đã chốt tuần'
                         : weeklyResult.stats.hasDisciplineWeekData
                           ? 'Đã có dữ liệu'
-                          : 'Chưa có dữ liệu'}
+                          : sourceStatus.disciplineSource === 'error_empty'
+                            ? 'Lỗi đồng bộ (hết quota)'
+                            : 'Chưa có dữ liệu'}
                     </span>
 
                     <span
@@ -1464,18 +1594,24 @@ export default function CombinedEmulation() {
                           ? 'bg-violet-50 text-violet-800 border-violet-200'
                           : weeklyResult.stats.hasAcademicWeekData
                             ? 'bg-blue-50 text-blue-800 border-blue-200'
-                            : 'bg-amber-50 text-amber-800 border-amber-200'
+                            : sourceStatus.academicSource === 'error_empty'
+                              ? 'bg-rose-50 text-rose-800 border-rose-200'
+                              : 'bg-amber-50 text-amber-800 border-amber-200'
                       }`}
                     >
                       {weeklyResult.stats.hasAcademicWeekData ? (
                         <CheckCircle2 size={13} className="text-violet-600" />
+                      ) : sourceStatus.academicSource === 'error_empty' ? (
+                        <AlertTriangle size={13} className="text-rose-600" />
                       ) : (
                         <AlertCircle size={13} className="text-amber-600" />
                       )}
                       Học tập:{' '}
-                      {weeklyResult.stats.totalClasses - weeklyResult.stats.missingAcademicCount}/
-                      {weeklyResult.stats.totalClasses} lớp
-                      {weeklyResult.stats.isAcademicWeekLocked ? ' (Đã khóa)' : ''}
+                      {!weeklyResult.stats.hasAcademicWeekData && sourceStatus.academicSource === 'error_empty'
+                        ? 'Lỗi đồng bộ (hết quota)'
+                        : `${weeklyResult.stats.totalClasses - weeklyResult.stats.missingAcademicCount}/${weeklyResult.stats.totalClasses} lớp${
+                            weeklyResult.stats.isAcademicWeekLocked ? ' (Đã khóa)' : ''
+                          }`}
                     </span>
                   </div>
                 </div>
@@ -1686,6 +1822,10 @@ export default function CombinedEmulation() {
                                     )}
                                   </div>
                                 </>
+                              ) : sourceStatus.disciplineSource === 'error_empty' ? (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-bold">
+                                  Lỗi đồng bộ
+                                </span>
                               ) : (
                                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-500 text-[11px] font-semibold italic">
                                   Chưa có dữ liệu
@@ -1712,6 +1852,10 @@ export default function CombinedEmulation() {
                                     </div>
                                   )}
                                 </>
+                              ) : sourceStatus.academicSource === 'error_empty' ? (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-bold">
+                                  Lỗi đồng bộ
+                                </span>
                               ) : (
                                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-500 text-[11px] font-semibold italic">
                                   Chưa có dữ liệu
@@ -1727,7 +1871,10 @@ export default function CombinedEmulation() {
                                 </span>
                               ) : (
                                 <span className="text-xs font-semibold text-slate-400 italic">
-                                  Chưa đủ dữ liệu
+                                  {sourceStatus.academicSource === 'error_empty' ||
+                                  sourceStatus.disciplineSource === 'error_empty'
+                                    ? 'Chưa đồng bộ xong'
+                                    : 'Chưa đủ dữ liệu'}
                                 </span>
                               )}
                             </td>
@@ -1758,12 +1905,22 @@ export default function CombinedEmulation() {
                                   {row.classification}
                                 </span>
                               ) : (
-                                <span className="inline-flex items-center justify-center px-2.5 py-1 rounded-lg border border-amber-200 bg-amber-50 text-amber-800 text-[11px] font-bold">
-                                  {row.dataStatus === 'missing_academic'
-                                    ? 'Thiếu học tập'
-                                    : row.dataStatus === 'missing_discipline'
-                                      ? 'Thiếu nền nếp'
-                                      : 'Chưa có dữ liệu'}
+                                <span
+                                  className={`inline-flex items-center justify-center px-2.5 py-1 rounded-lg border text-[11px] font-bold ${
+                                    sourceStatus.academicSource === 'error_empty' ||
+                                    sourceStatus.disciplineSource === 'error_empty'
+                                      ? 'border-rose-200 bg-rose-50 text-rose-800'
+                                      : 'border-amber-200 bg-amber-50 text-amber-800'
+                                  }`}
+                                >
+                                  {sourceStatus.academicSource === 'error_empty' ||
+                                  sourceStatus.disciplineSource === 'error_empty'
+                                    ? 'Lỗi đồng bộ nguồn'
+                                    : row.dataStatus === 'missing_academic'
+                                      ? 'Thiếu học tập'
+                                      : row.dataStatus === 'missing_discipline'
+                                        ? 'Thiếu nền nếp'
+                                        : 'Chưa có dữ liệu'}
                                 </span>
                               )}
                             </td>
@@ -2091,9 +2248,13 @@ export default function CombinedEmulation() {
                                 {formatScoreDisplay(row.academicScore)}
                               </span>
                               <div className="text-[10px] font-medium text-slate-400">
-                                {row.academicRecordedWeeks > 0
-                                  ? `TB ${row.academicRecordedWeeks} tuần`
-                                  : 'Chưa nhập tuần'}
+                                {row.academicRecordedWeeks > 0 ? (
+                                  `TB ${row.academicRecordedWeeks} tuần`
+                                ) : sourceStatus.academicSource === 'error_empty' ? (
+                                  <span className="text-rose-600 font-bold">Lỗi đồng bộ (hết quota)</span>
+                                ) : (
+                                  'Chưa nhập tuần'
+                                )}
                               </div>
                             </td>
 
@@ -3517,7 +3678,9 @@ export default function CombinedEmulation() {
                     <span className="text-xs font-black text-emerald-700">
                       {weeklyDetailRow.disciplineScore !== null
                         ? `${formatScoreDisplay(weeklyDetailRow.disciplineScore)} đ`
-                        : 'Chưa có dữ liệu'}
+                        : sourceStatus.disciplineSource === 'error_empty'
+                          ? 'Lỗi đồng bộ'
+                          : 'Chưa có dữ liệu'}
                     </span>
                   </div>
 
@@ -3576,6 +3739,10 @@ export default function CombinedEmulation() {
                         </div>
                       )}
                     </>
+                  ) : sourceStatus.disciplineSource === 'error_empty' ? (
+                    <div className="rounded-lg bg-rose-50 border border-rose-200 p-3 text-xs text-rose-900">
+                      Không thể tải dữ liệu nền nếp do Firestore đang hết hạn mức đọc (resource-exhausted). Dữ liệu trên máy chủ không bị mất.
+                    </div>
                   ) : (
                     <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900">
                       Chưa có dữ liệu nền nếp được ghi nhận hoặc chốt điểm cho{' '}
@@ -3593,7 +3760,9 @@ export default function CombinedEmulation() {
                     <span className="text-xs font-black text-violet-700">
                       {weeklyDetailRow.academicScore !== null
                         ? `${formatScoreDisplay(weeklyDetailRow.academicScore)} đ`
-                        : 'Chưa có dữ liệu'}
+                        : sourceStatus.academicSource === 'error_empty'
+                          ? 'Lỗi đồng bộ'
+                          : 'Chưa có dữ liệu'}
                     </span>
                   </div>
 
@@ -3641,6 +3810,10 @@ export default function CombinedEmulation() {
                           <span>{formatDateTime(weeklyDetailRow.academicRecord.updatedAt)}</span>
                         </div>
                       )}
+                    </div>
+                  ) : sourceStatus.academicSource === 'error_empty' ? (
+                    <div className="rounded-lg bg-rose-50 border border-rose-200 p-3 text-xs text-rose-900">
+                      Không thể tải dữ liệu học tập cho <strong>{weeklyResult.weekRange.weekLabel}</strong> do Firestore hết hạn mức đọc (resource-exhausted).
                     </div>
                   ) : (
                     <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900">

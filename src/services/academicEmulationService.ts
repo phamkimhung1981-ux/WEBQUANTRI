@@ -2,8 +2,10 @@ import {
   collection,
   doc,
   getDoc,
+  getDocFromCache,
   getDocFromServer,
   getDocs,
+  getDocsFromCache,
   getDocsFromServer,
   query,
   where,
@@ -33,14 +35,58 @@ import { ClassInfo } from '../types/homeroom';
 import { getWeekInfoByNumber, getWeeksForMonth } from '../utils/schoolWeekUtils';
 import {
   cachedFirestoreFetch,
+  canAttemptFirestoreRead,
+  getCachedFirestoreValue,
   invalidateFirestoreCache,
+  isNetworkUnavailableError,
   isQuotaExceededError,
   reportFirestoreError,
-  reportFirestoreSuccess
+  reportFirestoreSuccess,
+  setCachedFirestoreValue
 } from '../utils/firestoreQuotaManager';
+import { idbCacheGet, idbCacheSet } from '../utils/indexedDbCache';
 
 const ACADEMIC_CONFIG_TTL_MS = 5 * 60 * 1000;
 const ACADEMIC_RECORDS_TTL_MS = 3 * 60 * 1000;
+
+export type AcademicLoadSource =
+  | 'live'
+  | 'memory_cache'
+  | 'firestore_cache'
+  | 'idb_cache'
+  | 'error_empty';
+
+export interface AcademicRecordsFetchResult {
+  records: ClassAcademicEmulationRecord[];
+  source: AcademicLoadSource;
+  isQuotaExceeded: boolean;
+  errorDetail?: AcademicEmulationErrorDetail;
+}
+
+export interface AcademicMovementsFetchResult {
+  bonuses: AcademicMovementBonusRecord[];
+  source: AcademicLoadSource;
+  isQuotaExceeded: boolean;
+  errorDetail?: AcademicEmulationErrorDetail;
+}
+
+export interface LocalRecoveryWeekSummary {
+  weekNumber: number;
+  records: ClassAcademicEmulationRecord[];
+  movements: AcademicMovementBonusRecord[];
+  sources: string[];
+}
+
+export interface LocalRecoveryScanResult {
+  schoolYear: string;
+  totalRecords: number;
+  totalMovements: number;
+  weeks: LocalRecoveryWeekSummary[];
+  hasFirestoreCache: boolean;
+  hasIdbCache: boolean;
+  configFromCache: AcademicEmulationConfig | null;
+  classificationConfigFromCache: AcademicClassificationConfig | null;
+}
 
 const COLLECTIONS = {
   RECORDS: 'academic_emulation_records',
@@ -658,6 +704,186 @@ function deduplicateRecords(records: ClassAcademicEmulationRecord[]): ClassAcade
   return Array.from(map.values());
 }
 
+function getAcademicIdbKeys(normYear: string) {
+  const safeYear = normalizeAcademicYear(normYear).replace(/[^a-zA-Z0-9]/g, '_');
+  return {
+    records: `academic_idb_records_${safeYear}`,
+    movements: `academic_idb_movements_${safeYear}`,
+    config: `academic_idb_config_${safeYear}`,
+    classificationConfig: `academic_idb_cls_cfg_${safeYear}`
+  };
+}
+
+async function readRecordsFromIdb(normYear: string): Promise<ClassAcademicEmulationRecord[]> {
+  try {
+    const data = await idbCacheGet<ClassAcademicEmulationRecord[]>(getAcademicIdbKeys(normYear).records);
+    if (!Array.isArray(data)) return [];
+    return deduplicateRecords(data.map(r => normalizeRemoteRecord(r.id || '', r)));
+  } catch {
+    return [];
+  }
+}
+
+async function mergeRecordsIntoIdb(
+  normYear: string,
+  incoming: ClassAcademicEmulationRecord[]
+): Promise<ClassAcademicEmulationRecord[]> {
+  const existing = await readRecordsFromIdb(normYear);
+  if (!incoming || incoming.length === 0) {
+    return existing;
+  }
+  const merged = deduplicateRecords([...existing, ...incoming]);
+  await idbCacheSet(getAcademicIdbKeys(normYear).records, merged);
+  return merged;
+}
+
+async function readMovementsFromIdb(normYear: string): Promise<AcademicMovementBonusRecord[]> {
+  try {
+    const data = await idbCacheGet<AcademicMovementBonusRecord[]>(getAcademicIdbKeys(normYear).movements);
+    return Array.isArray(data) ? data : [];
+  } catch {
+    return [];
+  }
+}
+
+async function mergeMovementsIntoIdb(
+  normYear: string,
+  incoming: AcademicMovementBonusRecord[],
+  options?: { removeIds?: string[] }
+): Promise<AcademicMovementBonusRecord[]> {
+  const existing = await readMovementsFromIdb(normYear);
+  const removeSet = new Set(options?.removeIds || []);
+  const map = new Map<string, AcademicMovementBonusRecord>();
+  for (const m of existing) {
+    if (m?.id && !removeSet.has(m.id)) {
+      map.set(m.id, m);
+    }
+  }
+  for (const m of incoming || []) {
+    if (m?.id && !removeSet.has(m.id)) {
+      const prev = map.get(m.id);
+      const prevTs = prev?.updatedAt ? Date.parse(prev.updatedAt) || 0 : 0;
+      const nextTs = m.updatedAt ? Date.parse(m.updatedAt) || 0 : 0;
+      if (!prev || nextTs >= prevTs) {
+        map.set(m.id, m);
+      }
+    }
+  }
+  const result = Array.from(map.values()).sort((a, b) => {
+    const dateCmp = (b.recordedDate || '').localeCompare(a.recordedDate || '');
+    if (dateCmp !== 0) return dateCmp;
+    return (a.createdAt || '').localeCompare(b.createdAt || '');
+  });
+  if (result.length > 0 || removeSet.size > 0) {
+    await idbCacheSet(getAcademicIdbKeys(normYear).movements, result);
+  }
+  return result;
+}
+
+const lastAcademicRecordsMeta = new Map<string, {
+  source: AcademicLoadSource;
+  isQuotaExceeded: boolean;
+  errorDetail?: AcademicEmulationErrorDetail;
+}>();
+
+const lastAcademicMovementsMeta = new Map<string, {
+  source: AcademicLoadSource;
+  isQuotaExceeded: boolean;
+  errorDetail?: AcademicEmulationErrorDetail;
+}>();
+
+async function readDocWithCacheFallback(
+  docRef: any,
+  timeoutMessage: string,
+  forceServer = false
+): Promise<{ snap: any | null; fromCache: boolean; serverError: unknown | null }> {
+  let serverError: unknown | null = null;
+  if (canAttemptFirestoreRead({ forceManual: forceServer })) {
+    try {
+      const snap = await withStrictTimeout(
+        getDocFromServer(docRef),
+        FIRESTORE_READ_TIMEOUT_MS,
+        timeoutMessage
+      );
+      return { snap, fromCache: false, serverError: null };
+    } catch (err) {
+      serverError = err;
+    }
+  } else {
+    const cbErr = new Error('Firestore quota circuit breaker active (resource-exhausted)');
+    (cbErr as any).code = 'resource-exhausted';
+    serverError = cbErr;
+  }
+
+  try {
+    const cacheSnap = await getDocFromCache(docRef);
+    return { snap: cacheSnap, fromCache: true, serverError };
+  } catch {
+    // Also try default getDoc only if server error was NOT quota/offline
+    if (serverError && !isQuotaExceededError(serverError) && !isNetworkUnavailableError(serverError)) {
+      try {
+        const snap = await withStrictTimeout(
+          getDoc(docRef),
+          FIRESTORE_READ_TIMEOUT_MS,
+          timeoutMessage
+        );
+        return { snap, fromCache: false, serverError: null };
+      } catch (fallbackErr) {
+        serverError = fallbackErr;
+      }
+    }
+    return { snap: null, fromCache: true, serverError };
+  }
+}
+
+async function readQueryWithCacheFallback(
+  targetQuery: any,
+  timeoutMessage: string,
+  forceServer = false
+): Promise<{ snap: any | null; fromCache: boolean; serverError: unknown | null }> {
+  let serverError: unknown | null = null;
+  if (canAttemptFirestoreRead({ forceManual: forceServer })) {
+    try {
+      const snap = await withStrictTimeout(
+        getDocsFromServer(targetQuery),
+        FIRESTORE_READ_TIMEOUT_MS,
+        timeoutMessage
+      );
+      return { snap, fromCache: false, serverError: null };
+    } catch (err) {
+      serverError = err;
+    }
+  } else {
+    const cbErr = new Error('Firestore quota circuit breaker active (resource-exhausted)');
+    (cbErr as any).code = 'resource-exhausted';
+    serverError = cbErr;
+  }
+
+  try {
+    const cacheSnap = await getDocsFromCache(targetQuery);
+    if (cacheSnap && !cacheSnap.empty) {
+      return { snap: cacheSnap, fromCache: true, serverError };
+    }
+  } catch {
+    // ignore cache miss
+  }
+
+  if (serverError && !isQuotaExceededError(serverError) && !isNetworkUnavailableError(serverError)) {
+    try {
+      const snap = await withStrictTimeout(
+        getDocs(targetQuery),
+        FIRESTORE_READ_TIMEOUT_MS,
+        timeoutMessage
+      );
+      return { snap, fromCache: false, serverError: null };
+    } catch (fallbackErr) {
+      serverError = fallbackErr;
+    }
+  }
+
+  return { snap: null, fromCache: true, serverError };
+}
+
 /**
  * Verifies that a written document is actually persisted on the Firestore server
  * (not merely buffered in local persistent cache while offline).
@@ -702,13 +928,14 @@ async function confirmDocumentOnServer(
 
 export const academicEmulationService = {
   /**
-   * Read emulation config directly from Firestore (single source of truth).
-   * Never merges stale local lockedWeeks over remote lockedWeeks so unlock always persists.
+   * Read emulation config from Firestore, falling back cleanly to Firestore persistent cache
+   * and IndexedDB mirror during quota/offline outages.
    */
   async getConfig(schoolYear: string = '2026–2027', options?: { force?: boolean }): Promise<AcademicEmulationConfig> {
     const normYear = normalizeAcademicYear(schoolYear);
     const docId = buildEmulationConfigDocId(normYear);
     const docRef = doc(db, COLLECTIONS.CONFIG, docId);
+    const idbKey = getAcademicIdbKeys(normYear).config;
     const fallbackCfg: AcademicEmulationConfig = {
       ...DEFAULT_EMULATION_CONFIG,
       id: docId,
@@ -721,25 +948,15 @@ export const academicEmulationService = {
         `academic:config:${docId}`,
         ACADEMIC_CONFIG_TTL_MS,
         async () => {
-          let snap;
-          try {
-            snap = await withStrictTimeout(
-              getDocFromServer(docRef),
-              FIRESTORE_READ_TIMEOUT_MS,
-              'Hết thời gian tải cấu hình thi đua từ Firestore.'
-            );
-          } catch (serverErr) {
-            if (isQuotaExceededError(serverErr)) throw serverErr;
-            snap = await withStrictTimeout(
-              getDoc(docRef),
-              FIRESTORE_READ_TIMEOUT_MS,
-              'Hết thời gian tải cấu hình thi đua.'
-            );
-          }
+          const { snap, fromCache, serverError } = await readDocWithCacheFallback(
+            docRef,
+            'Hết thời gian tải cấu hình thi đua từ Firestore.',
+            Boolean(options?.force)
+          );
 
-          if (snap.exists()) {
+          if (snap && snap.exists()) {
             const remoteCfg = snap.data() as AcademicEmulationConfig;
-            return {
+            const parsed: AcademicEmulationConfig = {
               ...fallbackCfg,
               ...remoteCfg,
               id: docId,
@@ -748,15 +965,36 @@ export const academicEmulationService = {
                 ? Array.from(new Set(remoteCfg.lockedWeeks.map(w => Number(w)).filter(w => !isNaN(w))))
                 : []
             };
+            await idbCacheSet(idbKey, parsed);
+            if (!fromCache && !serverError) {
+              return parsed;
+            }
+            if (serverError) {
+              reportFirestoreError(serverError, `academic:config:${docId}`);
+            }
+            return parsed;
+          }
+
+          if (serverError) {
+            const idbCfg = await idbCacheGet<AcademicEmulationConfig>(idbKey);
+            if (idbCfg) {
+              reportFirestoreError(serverError, `academic:config:${docId}`);
+              return idbCfg;
+            }
+            throw serverError;
           }
           return fallbackCfg;
         },
-        { fallback: () => fallbackCfg, force: options?.force }
+        {
+          fallback: async () => (await idbCacheGet<AcademicEmulationConfig>(idbKey)) || fallbackCfg,
+          force: options?.force,
+          forceManual: options?.force
+        }
       );
     } catch (e) {
-      reportFirestoreError(e);
+      reportFirestoreError(e, `academic:config:${docId}`);
       logStructuredFirestoreError(e, OperationType.GET, `${COLLECTIONS.CONFIG}/${docId}`);
-      return fallbackCfg;
+      return (await idbCacheGet<AcademicEmulationConfig>(idbKey)) || fallbackCfg;
     }
   },
 
@@ -792,10 +1030,11 @@ export const academicEmulationService = {
       );
       await confirmDocumentOnServer(COLLECTIONS.CONFIG, docId, updatedCfg.updatedAt);
       reportFirestoreSuccess();
-      invalidateFirestoreCache(`academic:config:${docId}`);
+      await idbCacheSet(getAcademicIdbKeys(normYear).config, updatedCfg);
+      setCachedFirestoreValue(`academic:config:${docId}`, updatedCfg, ACADEMIC_CONFIG_TTL_MS);
       return updatedCfg;
     } catch (e) {
-      reportFirestoreError(e);
+      reportFirestoreError(e, `academic:saveConfig:${docId}`);
       logStructuredFirestoreError(e, OperationType.WRITE, `${COLLECTIONS.CONFIG}/${docId}`);
       throw e;
     }
@@ -803,8 +1042,7 @@ export const academicEmulationService = {
 
   /**
    * Read Academic Classification Configuration directly from its dedicated Firestore collection
-   * (`academic_classification_config`). Isolated from `academic_emulation_config` so updating
-   * point rules or lock/unlock state can NEVER overwrite classification tiers.
+   * (`academic_classification_config`), with cache + IndexedDB fallback on quota/offline.
    */
   async getClassificationConfig(
     schoolYear: string = '2026–2027',
@@ -813,6 +1051,7 @@ export const academicEmulationService = {
     const normYear = normalizeAcademicYear(schoolYear);
     const docId = buildEmulationConfigDocId(normYear);
     const docRef = doc(db, COLLECTIONS.CLASSIFICATION_CONFIG, docId);
+    const idbKey = getAcademicIdbKeys(normYear).classificationConfig;
     const initialCfg: AcademicClassificationConfig = {
       id: docId,
       schoolYear: normYear,
@@ -824,27 +1063,16 @@ export const academicEmulationService = {
         `academic:classification_config:${docId}`,
         ACADEMIC_CONFIG_TTL_MS,
         async () => {
-          let snap;
-          let confirmedFromServer = false;
-          try {
-            snap = await withStrictTimeout(
-              getDocFromServer(docRef),
-              FIRESTORE_READ_TIMEOUT_MS,
-              'Hết thời gian tải cấu hình xếp loại học tập từ Firestore.'
-            );
-            confirmedFromServer = true;
-          } catch (serverErr) {
-            if (isQuotaExceededError(serverErr)) throw serverErr;
-            snap = await withStrictTimeout(
-              getDoc(docRef),
-              FIRESTORE_READ_TIMEOUT_MS,
-              'Hết thời gian tải cấu hình xếp loại học tập.'
-            );
-          }
+          const { snap, fromCache, serverError } = await readDocWithCacheFallback(
+            docRef,
+            'Hết thời gian tải cấu hình xếp loại học tập từ Firestore.',
+            Boolean(options?.force)
+          );
+          const confirmedFromServer = !fromCache && !serverError;
 
-          if (snap.exists()) {
+          if (snap && snap.exists()) {
             const raw = snap.data() as Record<string, any>;
-            return {
+            const parsed: AcademicClassificationConfig = {
               id: docId,
               schoolYear: normYear,
               tiers: normalizeAcademicClassificationTiers(raw.tiers),
@@ -853,6 +1081,20 @@ export const academicEmulationService = {
               updatedByName: raw.updatedByName,
               updatedByUid: raw.updatedByUid
             };
+            await idbCacheSet(idbKey, parsed);
+            if (serverError) {
+              reportFirestoreError(serverError, `academic:classification_config:${docId}`);
+            }
+            return parsed;
+          }
+
+          if (serverError) {
+            const idbCfg = await idbCacheGet<AcademicClassificationConfig>(idbKey);
+            if (idbCfg) {
+              reportFirestoreError(serverError, `academic:classification_config:${docId}`);
+              return idbCfg;
+            }
+            throw serverError;
           }
 
           // First-time bootstrap: persist initial standard tiers to Firestore only if confirmed absent on server
@@ -867,6 +1109,7 @@ export const academicEmulationService = {
                 FIRESTORE_WRITE_TIMEOUT_MS,
                 'Hết thời gian khởi tạo cấu hình xếp loại học tập.'
               );
+              await idbCacheSet(idbKey, seedDoc);
               reportFirestoreSuccess();
               return seedDoc;
             } catch {
@@ -876,12 +1119,16 @@ export const academicEmulationService = {
 
           return initialCfg;
         },
-        { fallback: () => initialCfg, force: options?.force }
+        {
+          fallback: async () => (await idbCacheGet<AcademicClassificationConfig>(idbKey)) || initialCfg,
+          force: options?.force,
+          forceManual: options?.force
+        }
       );
     } catch (e) {
-      reportFirestoreError(e);
+      reportFirestoreError(e, `academic:classification_config:${docId}`);
       logStructuredFirestoreError(e, OperationType.GET, `${COLLECTIONS.CLASSIFICATION_CONFIG}/${docId}`);
-      return initialCfg;
+      return (await idbCacheGet<AcademicClassificationConfig>(idbKey)) || initialCfg;
     }
   },
 
@@ -931,10 +1178,11 @@ export const academicEmulationService = {
       );
       await confirmDocumentOnServer(COLLECTIONS.CLASSIFICATION_CONFIG, docId, payload.updatedAt);
       reportFirestoreSuccess();
-      invalidateFirestoreCache(`academic:classification_config:${docId}`);
+      await idbCacheSet(getAcademicIdbKeys(normYear).classificationConfig, payload);
+      setCachedFirestoreValue(`academic:classification_config:${docId}`, payload, ACADEMIC_CONFIG_TTL_MS);
       return payload;
     } catch (e) {
-      reportFirestoreError(e);
+      reportFirestoreError(e, `academic:saveClassificationConfig:${docId}`);
       logStructuredFirestoreError(e, OperationType.WRITE, `${COLLECTIONS.CLASSIFICATION_CONFIG}/${docId}`);
       throw e;
     }
@@ -943,11 +1191,6 @@ export const academicEmulationService = {
   /**
    * Recalculate and persist ONLY the `classification` field (plus audit metadata) for already-saved
    * records in the specified weeks.
-   *
-   * GUARANTEES:
-   * - NEVER modifies any score component or `totalScore`.
-   * - NEVER modifies `lockedWeeks` (never unlocks locked weeks).
-   * - Uses `{ merge: true }` updating strictly classification fields only.
    */
   async reclassifyRecordsForWeeks(params: {
     schoolYear: string;
@@ -1040,6 +1283,7 @@ export const academicEmulationService = {
         await confirmDocumentOnServer(COLLECTIONS.RECORDS, verifyItem.id, now, 'classificationUpdatedAt');
       }
 
+      await mergeRecordsIntoIdb(normYear, toUpdate);
       reportFirestoreSuccess();
       invalidateFirestoreCache(`academic:records:${normYear}:w0`);
       targetWeeksSet.forEach(w => invalidateFirestoreCache(`academic:records:${normYear}:w${w}`));
@@ -1050,28 +1294,77 @@ export const academicEmulationService = {
         weekNumbers: Array.from(targetWeeksSet).sort((a, b) => a - b)
       };
     } catch (e) {
-      reportFirestoreError(e);
+      reportFirestoreError(e, `academic:reclassifyRecords:${normYear}`);
       logStructuredFirestoreError(e, OperationType.WRITE, COLLECTIONS.RECORDS);
       throw e;
     }
   },
 
   /**
-   * Read emulation records directly from Firestore with TTL caching & quota circuit breaker.
-   * Supports both hyphen ("2026-2027") and legacy en-dash ("2026–2027") year formats.
+   * Returns last fetch provenance metadata for a given year/week scope.
    */
-  async getRecords(
+  getLastRecordsStatus(schoolYear: string, weekNumber: number = 0) {
+    const normYear = normalizeAcademicYear(schoolYear);
+    return (
+      lastAcademicRecordsMeta.get(`academic:records:${normYear}:w${Number(weekNumber)}`) || {
+        source: 'live' as AcademicLoadSource,
+        isQuotaExceeded: false
+      }
+    );
+  },
+
+  /**
+   * Read emulation records with explicit provenance metadata (`live` | `memory_cache` | `firestore_cache` | `idb_cache` | `error_empty`).
+   * Never bypasses Firestore persistent cache or IndexedDB mirror when quota is exceeded or offline.
+   */
+  async getRecordsWithStatus(
     schoolYear: string,
     weekNumber: number,
     options?: { force?: boolean }
-  ): Promise<ClassAcademicEmulationRecord[]> {
+  ): Promise<AcademicRecordsFetchResult> {
     const normYear = normalizeAcademicYear(schoolYear);
     const enDashYear = normYear.replace('-', '–');
     const colRef = collection(db, COLLECTIONS.RECORDS);
     const cacheKey = `academic:records:${normYear}:w${Number(weekNumber)}`;
+    const yearCacheKey = `academic:records:${normYear}:w0`;
+
+    // Optimization: if requesting a single week (not force) and full-year cache is fresh in memory, slice in 0 reads
+    if (!options?.force && weekNumber > 0) {
+      const freshYearList = getCachedFirestoreValue<ClassAcademicEmulationRecord[]>(yearCacheKey, false);
+      if (freshYearList) {
+        const sliced = freshYearList.filter(
+          r => normalizeAcademicYear(r.schoolYear) === normYear && Number(r.weekNumber) === Number(weekNumber)
+        );
+        const yearMeta = lastAcademicRecordsMeta.get(yearCacheKey);
+        const meta = {
+          source: yearMeta?.source || ('memory_cache' as AcademicLoadSource),
+          isQuotaExceeded: Boolean(yearMeta?.isQuotaExceeded),
+          errorDetail: yearMeta?.errorDetail
+        };
+        lastAcademicRecordsMeta.set(cacheKey, meta);
+        return { records: sliced, ...meta };
+      }
+    }
+
+    let resolvedSource: AcademicLoadSource = 'live';
+    let resolvedQuotaExceeded = false;
+    let resolvedErrorDetail: AcademicEmulationErrorDetail | undefined;
+
+    const filterYearAndWeek = (rawList: ClassAcademicEmulationRecord[]) => {
+      const filtered = rawList.filter(r => {
+        const rYear = normalizeAcademicYear(r.schoolYear);
+        return rYear === normYear && (weekNumber === 0 || Number(r.weekNumber) === Number(weekNumber));
+      });
+      return deduplicateRecords(filtered);
+    };
+
+    const readIdbFiltered = async (): Promise<ClassAcademicEmulationRecord[]> => {
+      const idbAll = await readRecordsFromIdb(normYear);
+      return filterYearAndWeek(idbAll);
+    };
 
     try {
-      return await cachedFirestoreFetch<ClassAcademicEmulationRecord[]>(
+      const records = await cachedFirestoreFetch<ClassAcademicEmulationRecord[]>(
         cacheKey,
         ACADEMIC_RECORDS_TTL_MS,
         async () => {
@@ -1080,52 +1373,141 @@ export const academicEmulationService = {
               ? query(colRef, where('weekNumber', '==', Number(weekNumber)))
               : query(colRef, where('schoolYear', 'in', Array.from(new Set([normYear, enDashYear]))));
 
-          let snap;
-          try {
-            snap = await withStrictTimeout(
-              getDocsFromServer(targetQuery),
-              FIRESTORE_READ_TIMEOUT_MS,
-              'Hết thời gian tải dữ liệu thi đua từ máy chủ Firestore.'
-            );
-          } catch (serverErr) {
-            if (isQuotaExceededError(serverErr)) throw serverErr;
-            snap = await withStrictTimeout(
-              getDocs(targetQuery),
-              FIRESTORE_READ_TIMEOUT_MS,
-              'Hết thời gian tải dữ liệu thi đua.'
-            );
+          const { snap, fromCache, serverError } = await readQueryWithCacheFallback(
+            targetQuery,
+            'Hết thời gian tải dữ liệu thi đua từ máy chủ Firestore.',
+            Boolean(options?.force)
+          );
+
+          if (snap && !snap.empty) {
+            const rawList = snap.docs.map((d: any) => normalizeRemoteRecord(d.id, d.data()));
+            const deduped = filterYearAndWeek(rawList);
+            if (deduped.length > 0) {
+              await mergeRecordsIntoIdb(normYear, deduped);
+            }
+            if (!fromCache && !serverError) {
+              resolvedSource = 'live';
+              resolvedQuotaExceeded = false;
+              resolvedErrorDetail = undefined;
+              return deduped;
+            }
+            // Came from Firestore persistent cache while server failed / circuit breaker active
+            if (serverError) {
+              reportFirestoreError(serverError, cacheKey);
+              resolvedErrorDetail = classifyAcademicFirestoreError(serverError);
+              resolvedQuotaExceeded = isQuotaExceededError(serverError);
+            }
+            resolvedSource = 'firestore_cache';
+            // Also merge with IDB in case IDB holds extra weeks/records not yet evicted
+            const idbRecords = await readIdbFiltered();
+            return deduplicateRecords([...idbRecords, ...deduped]);
           }
 
-          const rawList = snap.docs.map(d => normalizeRemoteRecord(d.id, d.data()));
-          const filtered = rawList.filter(r => {
-            const rYear = normalizeAcademicYear(r.schoolYear);
-            return rYear === normYear && (weekNumber === 0 || Number(r.weekNumber) === Number(weekNumber));
-          });
+          if (serverError) {
+            reportFirestoreError(serverError, cacheKey);
+            resolvedErrorDetail = classifyAcademicFirestoreError(serverError);
+            resolvedQuotaExceeded = isQuotaExceededError(serverError);
+            const idbRecords = await readIdbFiltered();
+            if (idbRecords.length > 0) {
+              resolvedSource = 'idb_cache';
+              return idbRecords;
+            }
+            // Throw so cachedFirestoreFetch does not treat error_empty as a valid live 0-doc cache!
+            throw serverError;
+          }
 
-          return deduplicateRecords(filtered);
+          // Server succeeded cleanly with 0 documents
+          resolvedSource = 'live';
+          resolvedQuotaExceeded = false;
+          resolvedErrorDetail = undefined;
+          return [];
         },
-        { fallback: () => [], force: options?.force }
+        {
+          force: options?.force,
+          forceManual: options?.force,
+          onResolvedMeta: meta => {
+            if (meta.source === 'memory_cache') {
+              const prev = lastAcademicRecordsMeta.get(cacheKey);
+              resolvedSource = prev?.source === 'firestore_cache' || prev?.source === 'idb_cache'
+                ? prev.source
+                : 'memory_cache';
+              resolvedQuotaExceeded = meta.isQuotaExceeded || Boolean(prev?.isQuotaExceeded);
+              resolvedErrorDetail = prev?.errorDetail;
+            }
+          }
+        }
       );
+
+      lastAcademicRecordsMeta.set(cacheKey, {
+        source: resolvedSource,
+        isQuotaExceeded: resolvedQuotaExceeded,
+        errorDetail: resolvedErrorDetail
+      });
+      return {
+        records,
+        source: resolvedSource,
+        isQuotaExceeded: resolvedQuotaExceeded,
+        errorDetail: resolvedErrorDetail
+      };
     } catch (e) {
-      reportFirestoreError(e);
+      reportFirestoreError(e, cacheKey);
       logStructuredFirestoreError(e, OperationType.LIST, COLLECTIONS.RECORDS);
-      throw e;
+      const errDetail = classifyAcademicFirestoreError(e);
+      const idbRecords = await readIdbFiltered();
+      if (idbRecords.length > 0) {
+        const meta = {
+          source: 'idb_cache' as AcademicLoadSource,
+          isQuotaExceeded: isQuotaExceededError(e) || errDetail.isQuotaExceeded,
+          errorDetail: errDetail
+        };
+        lastAcademicRecordsMeta.set(cacheKey, meta);
+        return { records: idbRecords, ...meta };
+      }
+      const meta = {
+        source: 'error_empty' as AcademicLoadSource,
+        isQuotaExceeded: isQuotaExceededError(e) || errDetail.isQuotaExceeded,
+        errorDetail: errDetail
+      };
+      lastAcademicRecordsMeta.set(cacheKey, meta);
+      return { records: [], ...meta };
     }
   },
 
   /**
-   * Load records for a week WITHOUT writing default zeros to Firestore.
-   * Existing server documents are restored verbatim; classes without a saved record yet
-   * are rendered in memory with 0s until the user edits or saves.
+   * Read emulation records directly from Firestore with TTL caching, Firestore persistent cache
+   * fallback, and IndexedDB mirror fallback.
    */
-  async loadWeekRecords(
+  async getRecords(
+    schoolYear: string,
+    weekNumber: number,
+    options?: { force?: boolean }
+  ): Promise<ClassAcademicEmulationRecord[]> {
+    const res = await this.getRecordsWithStatus(schoolYear, weekNumber, options);
+    return res.records;
+  },
+
+  /**
+   * Load records for a week WITHOUT writing default zeros to Firestore,
+   * returning exact provenance status so the UI never confuses a quota/network failure with empty data.
+   */
+  async loadWeekRecordsWithStatus(
     classes: ClassInfo[],
     schoolYear: string,
     weekNumber: number,
     config: AcademicEmulationConfig,
-    classificationConfig?: AcademicClassificationConfig | null
-  ): Promise<{ records: ClassAcademicEmulationRecord[]; persistedIds: Set<string>; latestSavedAt: string | null; latestSavedBy: string | null }> {
-    const existing = await this.getRecords(schoolYear, weekNumber);
+    classificationConfig?: AcademicClassificationConfig | null,
+    options?: { force?: boolean }
+  ): Promise<{
+    records: ClassAcademicEmulationRecord[];
+    persistedIds: Set<string>;
+    latestSavedAt: string | null;
+    latestSavedBy: string | null;
+    source: AcademicLoadSource;
+    isQuotaExceeded: boolean;
+    errorDetail?: AcademicEmulationErrorDetail;
+  }> {
+    const fetchResult = await this.getRecordsWithStatus(schoolYear, weekNumber, options);
+    const existing = fetchResult.records;
     const normYear = normalizeAcademicYear(schoolYear);
     const isWeekLocked = Array.isArray(config.lockedWeeks)
       ? config.lockedWeeks.map(Number).includes(Number(weekNumber))
@@ -1197,7 +1579,42 @@ export const academicEmulationService = {
       }
     }
 
-    return { records: results, persistedIds, latestSavedAt, latestSavedBy };
+    return {
+      records: results,
+      persistedIds,
+      latestSavedAt,
+      latestSavedBy,
+      source: fetchResult.source,
+      isQuotaExceeded: fetchResult.isQuotaExceeded,
+      errorDetail: fetchResult.errorDetail
+    };
+  },
+
+  /**
+   * Load records for a week WITHOUT writing default zeros to Firestore.
+   * Existing server/cache documents are restored verbatim; classes without a saved record yet
+   * are rendered in memory with 0s until the user edits or saves.
+   */
+  async loadWeekRecords(
+    classes: ClassInfo[],
+    schoolYear: string,
+    weekNumber: number,
+    config: AcademicEmulationConfig,
+    classificationConfig?: AcademicClassificationConfig | null
+  ): Promise<{ records: ClassAcademicEmulationRecord[]; persistedIds: Set<string>; latestSavedAt: string | null; latestSavedBy: string | null }> {
+    const res = await this.loadWeekRecordsWithStatus(
+      classes,
+      schoolYear,
+      weekNumber,
+      config,
+      classificationConfig
+    );
+    return {
+      records: res.records,
+      persistedIds: res.persistedIds,
+      latestSavedAt: res.latestSavedAt,
+      latestSavedBy: res.latestSavedBy
+    };
   },
 
   /**
@@ -1234,12 +1651,13 @@ export const academicEmulationService = {
         `Hết thời gian chờ lưu dữ liệu lớp ${payload.className}.`
       );
       await confirmDocumentOnServer(COLLECTIONS.RECORDS, payload.id, payload.updatedAt);
+      await mergeRecordsIntoIdb(payload.schoolYear, [payload]);
       reportFirestoreSuccess();
       invalidateFirestoreCache(`academic:records:${payload.schoolYear}:w${payload.weekNumber}`);
       invalidateFirestoreCache(`academic:records:${payload.schoolYear}:w0`);
       return payload;
     } catch (e) {
-      reportFirestoreError(e);
+      reportFirestoreError(e, `academic:saveRecord:${payload.id}`);
       logStructuredFirestoreError(e, OperationType.WRITE, `${COLLECTIONS.RECORDS}/${payload.id}`);
       throw e;
     }
@@ -1390,10 +1808,17 @@ export const academicEmulationService = {
     if (savedRecords.length > 0) {
       const years = new Set<string>();
       const yearWeeks = new Set<string>();
+      const byYear = new Map<string, ClassAcademicEmulationRecord[]>();
       savedRecords.forEach(r => {
         years.add(r.schoolYear);
         yearWeeks.add(`${r.schoolYear}:w${r.weekNumber}`);
+        const arr = byYear.get(r.schoolYear) || [];
+        arr.push(r);
+        byYear.set(r.schoolYear, arr);
       });
+      await Promise.all(
+        Array.from(byYear.entries()).map(([yr, list]) => mergeRecordsIntoIdb(yr, list))
+      );
       years.forEach(y => invalidateFirestoreCache(`academic:records:${y}:w0`));
       yearWeeks.forEach(yw => invalidateFirestoreCache(`academic:records:${yw}`));
     }
@@ -1528,21 +1953,55 @@ export const academicEmulationService = {
   },
 
   /**
-   * Read detailed movement bonus records for a school year (weekNumber = 0) or a specific week.
-   * Each movement reward is stored as an independent document in `academic_movement_bonuses`.
+   * Read detailed movement bonus records for a school year (weekNumber = 0) or a specific week,
+   * with full provenance status + Firestore persistent cache & IndexedDB mirror fallback.
    */
-  async getMovementBonuses(
+  async getMovementBonusesWithStatus(
     schoolYear: string,
     weekNumber: number = 0,
     options?: { force?: boolean }
-  ): Promise<AcademicMovementBonusRecord[]> {
+  ): Promise<AcademicMovementsFetchResult> {
     const normYear = normalizeAcademicYear(schoolYear);
     const enDashYear = normYear.replace('-', '–');
     const colRef = collection(db, COLLECTIONS.MOVEMENT_BONUSES);
     const cacheKey = `academic:movement_bonuses:${normYear}:w${Number(weekNumber)}`;
+    const yearCacheKey = `academic:movement_bonuses:${normYear}:w0`;
+
+    if (!options?.force && weekNumber > 0) {
+      const freshYear = getCachedFirestoreValue<AcademicMovementBonusRecord[]>(yearCacheKey, false);
+      if (freshYear) {
+        const sliced = freshYear.filter(
+          item => item.schoolYear === normYear && Number(item.weekNumber) === Number(weekNumber)
+        );
+        const yearMeta = lastAcademicMovementsMeta.get(yearCacheKey);
+        return {
+          bonuses: sliced,
+          source: yearMeta?.source || 'memory_cache',
+          isQuotaExceeded: Boolean(yearMeta?.isQuotaExceeded),
+          errorDetail: yearMeta?.errorDetail
+        };
+      }
+    }
+
+    let resolvedSource: AcademicLoadSource = 'live';
+    let resolvedQuotaExceeded = false;
+    let resolvedErrorDetail: AcademicEmulationErrorDetail | undefined;
+
+    const filterBonuses = (list: AcademicMovementBonusRecord[]) =>
+      list
+        .filter(
+          item =>
+            normalizeAcademicYear(item.schoolYear) === normYear &&
+            (weekNumber === 0 || Number(item.weekNumber) === Number(weekNumber))
+        )
+        .sort((a, b) => {
+          const dateCmp = (b.recordedDate || '').localeCompare(a.recordedDate || '');
+          if (dateCmp !== 0) return dateCmp;
+          return (a.createdAt || '').localeCompare(b.createdAt || '');
+        });
 
     try {
-      return await cachedFirestoreFetch<AcademicMovementBonusRecord[]>(
+      const bonuses = await cachedFirestoreFetch<AcademicMovementBonusRecord[]>(
         cacheKey,
         ACADEMIC_RECORDS_TTL_MS,
         async () => {
@@ -1551,24 +2010,14 @@ export const academicEmulationService = {
               ? query(colRef, where('weekNumber', '==', Number(weekNumber)))
               : query(colRef, where('schoolYear', 'in', Array.from(new Set([normYear, enDashYear]))));
 
-          let snap;
-          try {
-            snap = await withStrictTimeout(
-              getDocsFromServer(targetQuery),
-              FIRESTORE_READ_TIMEOUT_MS,
-              'Hết thời gian tải chi tiết điểm thưởng phong trào từ Firestore.'
-            );
-          } catch (serverErr) {
-            if (isQuotaExceededError(serverErr)) throw serverErr;
-            snap = await withStrictTimeout(
-              getDocs(targetQuery),
-              FIRESTORE_READ_TIMEOUT_MS,
-              'Hết thời gian tải chi tiết điểm thưởng phong trào.'
-            );
-          }
+          const { snap, fromCache, serverError } = await readQueryWithCacheFallback(
+            targetQuery,
+            'Hết thời gian tải chi tiết điểm thưởng phong trào từ Firestore.',
+            Boolean(options?.force)
+          );
 
-          const items: AcademicMovementBonusRecord[] = snap.docs
-            .map(d => {
+          if (snap && !snap.empty) {
+            const items: AcademicMovementBonusRecord[] = snap.docs.map((d: any) => {
               const raw = d.data() as Record<string, any>;
               return {
                 ...raw,
@@ -1586,28 +2035,107 @@ export const academicEmulationService = {
                 createdAt: String(raw.createdAt || raw.updatedAt || ''),
                 updatedAt: String(raw.updatedAt || raw.createdAt || '')
               } as AcademicMovementBonusRecord;
-            })
-            .filter(
-              item =>
-                item.schoolYear === normYear &&
-                (weekNumber === 0 || Number(item.weekNumber) === Number(weekNumber))
-            );
+            });
 
-          items.sort((a, b) => {
-            const dateCmp = (b.recordedDate || '').localeCompare(a.recordedDate || '');
-            if (dateCmp !== 0) return dateCmp;
-            return (a.createdAt || '').localeCompare(b.createdAt || '');
-          });
+            const filtered = filterBonuses(items);
+            if (filtered.length > 0) {
+              await mergeMovementsIntoIdb(normYear, filtered);
+            }
+            if (!fromCache && !serverError) {
+              resolvedSource = 'live';
+              resolvedQuotaExceeded = false;
+              resolvedErrorDetail = undefined;
+              return filtered;
+            }
+            if (serverError) {
+              reportFirestoreError(serverError, cacheKey);
+              resolvedErrorDetail = classifyAcademicFirestoreError(serverError);
+              resolvedQuotaExceeded = isQuotaExceededError(serverError);
+            }
+            resolvedSource = 'firestore_cache';
+            const idbItems = filterBonuses(await readMovementsFromIdb(normYear));
+            const mergedMap = new Map<string, AcademicMovementBonusRecord>();
+            [...idbItems, ...filtered].forEach(it => {
+              if (it?.id) mergedMap.set(it.id, it);
+            });
+            return filterBonuses(Array.from(mergedMap.values()));
+          }
 
-          return items;
+          if (serverError) {
+            reportFirestoreError(serverError, cacheKey);
+            resolvedErrorDetail = classifyAcademicFirestoreError(serverError);
+            resolvedQuotaExceeded = isQuotaExceededError(serverError);
+            const idbItems = filterBonuses(await readMovementsFromIdb(normYear));
+            if (idbItems.length > 0) {
+              resolvedSource = 'idb_cache';
+              return idbItems;
+            }
+            throw serverError;
+          }
+
+          resolvedSource = 'live';
+          resolvedQuotaExceeded = false;
+          resolvedErrorDetail = undefined;
+          return [];
         },
-        { fallback: () => [], force: options?.force }
+        {
+          force: options?.force,
+          forceManual: options?.force,
+          onResolvedMeta: meta => {
+            if (meta.source === 'memory_cache') {
+              const prev = lastAcademicMovementsMeta.get(cacheKey);
+              resolvedSource = prev?.source === 'firestore_cache' || prev?.source === 'idb_cache'
+                ? prev.source
+                : 'memory_cache';
+              resolvedQuotaExceeded = meta.isQuotaExceeded || Boolean(prev?.isQuotaExceeded);
+              resolvedErrorDetail = prev?.errorDetail;
+            }
+          }
+        }
       );
+
+      lastAcademicMovementsMeta.set(cacheKey, {
+        source: resolvedSource,
+        isQuotaExceeded: resolvedQuotaExceeded,
+        errorDetail: resolvedErrorDetail
+      });
+      return {
+        bonuses,
+        source: resolvedSource,
+        isQuotaExceeded: resolvedQuotaExceeded,
+        errorDetail: resolvedErrorDetail
+      };
     } catch (e) {
-      reportFirestoreError(e);
+      reportFirestoreError(e, cacheKey);
       logStructuredFirestoreError(e, OperationType.LIST, COLLECTIONS.MOVEMENT_BONUSES);
-      return [];
+      const errDetail = classifyAcademicFirestoreError(e);
+      const idbItems = filterBonuses(await readMovementsFromIdb(normYear));
+      if (idbItems.length > 0) {
+        const meta = {
+          source: 'idb_cache' as AcademicLoadSource,
+          isQuotaExceeded: isQuotaExceededError(e) || errDetail.isQuotaExceeded,
+          errorDetail: errDetail
+        };
+        lastAcademicMovementsMeta.set(cacheKey, meta);
+        return { bonuses: idbItems, ...meta };
+      }
+      const meta = {
+        source: 'error_empty' as AcademicLoadSource,
+        isQuotaExceeded: isQuotaExceededError(e) || errDetail.isQuotaExceeded,
+        errorDetail: errDetail
+      };
+      lastAcademicMovementsMeta.set(cacheKey, meta);
+      return { bonuses: [], ...meta };
     }
+  },
+
+  async getMovementBonuses(
+    schoolYear: string,
+    weekNumber: number = 0,
+    options?: { force?: boolean }
+  ): Promise<AcademicMovementBonusRecord[]> {
+    const res = await this.getMovementBonusesWithStatus(schoolYear, weekNumber, options);
+    return res.bonuses;
   },
 
   /**
@@ -1623,24 +2151,14 @@ export const academicEmulationService = {
 
     try {
       const targetQuery = query(colRef, where('weekNumber', '==', Number(weekNumber)));
-      let snap;
-      try {
-        snap = await withStrictTimeout(
-          getDocsFromServer(targetQuery),
-          FIRESTORE_READ_TIMEOUT_MS,
-          'Hết thời gian tải lịch sử điểm thưởng phong trào.'
-        );
-      } catch (serverErr) {
-        if (isQuotaExceededError(serverErr)) throw serverErr;
-        snap = await withStrictTimeout(
-          getDocs(targetQuery),
-          FIRESTORE_READ_TIMEOUT_MS,
-          'Hết thời gian tải lịch sử điểm thưởng phong trào.'
-        );
-      }
+      const { snap } = await readQueryWithCacheFallback(
+        targetQuery,
+        'Hết thời gian tải lịch sử điểm thưởng phong trào.'
+      );
+      if (!snap) return [];
 
       const logs = snap.docs
-        .map(d => {
+        .map((d: any) => {
           const raw = d.data() as Record<string, any>;
           return {
             ...raw,
@@ -1650,16 +2168,18 @@ export const academicEmulationService = {
           } as AcademicMovementBonusLog;
         })
         .filter(
-          l =>
+          (l: AcademicMovementBonusLog) =>
             l.schoolYear === normYear &&
             Number(l.weekNumber) === Number(weekNumber) &&
             (!classId || l.classId === classId)
         );
 
-      logs.sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
+      logs.sort((a: AcademicMovementBonusLog, b: AcademicMovementBonusLog) =>
+        (b.timestamp || '').localeCompare(a.timestamp || '')
+      );
       return logs;
     } catch (e) {
-      reportFirestoreError(e);
+      reportFirestoreError(e, 'academic:getMovementBonusLogs');
       logStructuredFirestoreError(e, OperationType.LIST, COLLECTIONS.MOVEMENT_BONUS_LOGS);
       return [];
     }
@@ -1857,6 +2377,11 @@ export const academicEmulationService = {
       await confirmDocumentOnServer(COLLECTIONS.RECORDS, updatedClassRecord.id, updatedClassRecord.updatedAt);
 
       reportFirestoreSuccess();
+      await mergeRecordsIntoIdb(normYear, [updatedClassRecord]);
+      await mergeMovementsIntoIdb(
+        normYear,
+        preservedLegacyBonus ? [savedBonus, preservedLegacyBonus] : [savedBonus]
+      );
       invalidateFirestoreCache(`academic:records:${normYear}:w${weekNumber}`);
       invalidateFirestoreCache(`academic:records:${normYear}:w0`);
       invalidateFirestoreCache(`academic:movement_bonuses:${normYear}:w${weekNumber}`);
@@ -1870,7 +2395,7 @@ export const academicEmulationService = {
         log
       };
     } catch (e) {
-      reportFirestoreError(e);
+      reportFirestoreError(e, `academic:saveMovementBonus:${bonusId}`);
       logStructuredFirestoreError(e, OperationType.WRITE, `${COLLECTIONS.MOVEMENT_BONUSES}/${bonusId}`);
       throw e;
     }
@@ -1971,6 +2496,8 @@ export const academicEmulationService = {
       await confirmDocumentOnServer(COLLECTIONS.RECORDS, updatedClassRecord.id, updatedClassRecord.updatedAt);
 
       reportFirestoreSuccess();
+      await mergeRecordsIntoIdb(normYear, [updatedClassRecord]);
+      await mergeMovementsIntoIdb(normYear, [], { removeIds: [bonusId] });
       invalidateFirestoreCache(`academic:records:${normYear}:w${weekNumber}`);
       invalidateFirestoreCache(`academic:records:${normYear}:w0`);
       invalidateFirestoreCache(`academic:movement_bonuses:${normYear}:w${weekNumber}`);
@@ -1983,8 +2510,303 @@ export const academicEmulationService = {
         log
       };
     } catch (e) {
-      reportFirestoreError(e);
+      reportFirestoreError(e, `academic:deleteMovementBonus:${bonusId}`);
       logStructuredFirestoreError(e, OperationType.DELETE, `${COLLECTIONS.MOVEMENT_BONUSES}/${bonusId}`);
+      throw e;
+    }
+  },
+
+  /**
+   * Scan browser-local caches ONLY (0 Firestore server reads, 0 destructive actions):
+   * 1. Firestore persistentLocalCache via getDocsFromCache / getDocFromCache
+   * 2. IndexedDB mirror (`ThptSonLuongSafeCacheDB`)
+   * Discovers any cached emulation records for weeks 1..45 (e.g., Weeks 9–13).
+   */
+  async scanLocalRecoveryCache(schoolYear: string = '2026–2027'): Promise<LocalRecoveryScanResult> {
+    const normYear = normalizeAcademicYear(schoolYear);
+    const docId = buildEmulationConfigDocId(normYear);
+    let hasFirestoreCache = false;
+    let hasIdbCache = false;
+    const foundRecords: ClassAcademicEmulationRecord[] = [];
+    const foundMovements: AcademicMovementBonusRecord[] = [];
+    const weekSourcesMap = new Map<number, Set<string>>();
+
+    const trackWeekSource = (weekNum: number, label: string) => {
+      if (!weekSourcesMap.has(weekNum)) {
+        weekSourcesMap.set(weekNum, new Set<string>());
+      }
+      weekSourcesMap.get(weekNum)!.add(label);
+    };
+
+    // 1. Scan Firestore persistentLocalCache (unfiltered collection query in local cache = 0 server reads)
+    try {
+      const cacheSnap = await getDocsFromCache(collection(db, COLLECTIONS.RECORDS));
+      if (!cacheSnap.empty) {
+        for (const d of cacheSnap.docs) {
+          const rec = normalizeRemoteRecord(d.id, d.data());
+          if (normalizeAcademicYear(rec.schoolYear) === normYear) {
+            hasFirestoreCache = true;
+            foundRecords.push(rec);
+            trackWeekSource(Number(rec.weekNumber) || 1, 'Firestore Offline Cache');
+          }
+        }
+      }
+    } catch {
+      // Firestore persistent cache unavailable or empty
+    }
+
+    try {
+      const mCacheSnap = await getDocsFromCache(collection(db, COLLECTIONS.MOVEMENT_BONUSES));
+      if (!mCacheSnap.empty) {
+        for (const d of mCacheSnap.docs) {
+          const raw = d.data() as Record<string, any>;
+          if (normalizeAcademicYear(raw.schoolYear) === normYear) {
+            hasFirestoreCache = true;
+            const item = {
+              ...raw,
+              id: raw.id || d.id,
+              schoolYear: normYear,
+              weekNumber: Number(raw.weekNumber) || 1
+            } as AcademicMovementBonusRecord;
+            foundMovements.push(item);
+            trackWeekSource(item.weekNumber, 'Firestore Offline Cache');
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
+
+    // 2. Scan IndexedDB mirror
+    const idbRecords = await readRecordsFromIdb(normYear);
+    if (idbRecords.length > 0) {
+      hasIdbCache = true;
+      for (const r of idbRecords) {
+        foundRecords.push(r);
+        trackWeekSource(Number(r.weekNumber) || 1, 'IndexedDB Mirror');
+      }
+    }
+
+    const idbMovements = await readMovementsFromIdb(normYear);
+    if (idbMovements.length > 0) {
+      hasIdbCache = true;
+      for (const m of idbMovements) {
+        foundMovements.push(m);
+        trackWeekSource(Number(m.weekNumber) || 1, 'IndexedDB Mirror');
+      }
+    }
+
+    // Also try config caches
+    let configFromCache: AcademicEmulationConfig | null = null;
+    try {
+      const cSnap = await getDocFromCache(doc(db, COLLECTIONS.CONFIG, docId));
+      if (cSnap.exists()) {
+        configFromCache = cSnap.data() as AcademicEmulationConfig;
+      }
+    } catch {
+      // ignore
+    }
+    if (!configFromCache) {
+      configFromCache = await idbCacheGet<AcademicEmulationConfig>(getAcademicIdbKeys(normYear).config);
+    }
+
+    let classificationConfigFromCache: AcademicClassificationConfig | null = null;
+    try {
+      const clsSnap = await getDocFromCache(doc(db, COLLECTIONS.CLASSIFICATION_CONFIG, docId));
+      if (clsSnap.exists()) {
+        classificationConfigFromCache = clsSnap.data() as AcademicClassificationConfig;
+      }
+    } catch {
+      // ignore
+    }
+    if (!classificationConfigFromCache) {
+      classificationConfigFromCache = await idbCacheGet<AcademicClassificationConfig>(
+        getAcademicIdbKeys(normYear).classificationConfig
+      );
+    }
+
+    const dedupedRecords = deduplicateRecords(foundRecords);
+    const movementMap = new Map<string, AcademicMovementBonusRecord>();
+    foundMovements.forEach(m => {
+      if (m?.id) movementMap.set(m.id, m);
+    });
+    const dedupedMovements = Array.from(movementMap.values());
+
+    // Group by week
+    const weekNumbersSet = new Set<number>();
+    dedupedRecords.forEach(r => weekNumbersSet.add(Number(r.weekNumber) || 1));
+    dedupedMovements.forEach(m => weekNumbersSet.add(Number(m.weekNumber) || 1));
+
+    const weeks: LocalRecoveryWeekSummary[] = Array.from(weekNumbersSet)
+      .sort((a, b) => a - b)
+      .map(wk => ({
+        weekNumber: wk,
+        records: dedupedRecords.filter(r => Number(r.weekNumber) === wk),
+        movements: dedupedMovements.filter(m => Number(m.weekNumber) === wk),
+        sources: Array.from(weekSourcesMap.get(wk) || [])
+      }));
+
+    // Persist discovered Firestore-cache records into IndexedDB mirror so they stay protected
+    if (dedupedRecords.length > 0) {
+      await mergeRecordsIntoIdb(normYear, dedupedRecords);
+    }
+    if (dedupedMovements.length > 0) {
+      await mergeMovementsIntoIdb(normYear, dedupedMovements);
+    }
+
+    return {
+      schoolYear: normYear,
+      totalRecords: dedupedRecords.length,
+      totalMovements: dedupedMovements.length,
+      weeks,
+      hasFirestoreCache,
+      hasIdbCache,
+      configFromCache,
+      classificationConfigFromCache
+    };
+  },
+
+  /**
+   * Non-destructive restore/import:
+   * 1. Always preserves restored records in IndexedDB mirror immediately.
+   * 2. Only writes to Firestore records that do not already exist (unless `overwriteExisting === true`).
+   * 3. Never deletes existing records.
+   */
+  async importRecordsNonDestructive(params: {
+    schoolYear: string;
+    recordsToImport: ClassAcademicEmulationRecord[];
+    existingRecords?: ClassAcademicEmulationRecord[];
+    config: AcademicEmulationConfig;
+    classificationConfig?: AcademicClassificationConfig | null;
+    editor?: AcademicEmulationEditorInfo;
+    overwriteExisting?: boolean;
+    saveLocalOnlyIfQuotaExceeded?: boolean;
+  }): Promise<{
+    restoredToIdbCount: number;
+    writtenToFirestoreCount: number;
+    skippedExistingCount: number;
+    firestoreError?: string;
+    mergedRecords: ClassAcademicEmulationRecord[];
+  }> {
+    const {
+      schoolYear,
+      recordsToImport,
+      existingRecords = [],
+      config,
+      classificationConfig,
+      editor,
+      overwriteExisting = false,
+      saveLocalOnlyIfQuotaExceeded = true
+    } = params;
+
+    const normYear = normalizeAcademicYear(schoolYear);
+    const existingKeys = new Set(
+      existingRecords
+        .filter(r => normalizeAcademicYear(r.schoolYear) === normYear && (r.updatedAt || (r.totalScore ?? 0) !== 0 || (r.bonusPoints ?? 0) !== 0 || (r.deductionPoints ?? 0) !== 0))
+        .map(r => buildEmulationRecordId(normYear, Number(r.weekNumber), r.classId))
+    );
+
+    const candidateRecords: ClassAcademicEmulationRecord[] = [];
+    let skippedExistingCount = 0;
+
+    for (const rawRec of recordsToImport) {
+      const recId = buildEmulationRecordId(normYear, Number(rawRec.weekNumber), rawRec.classId);
+      if (!overwriteExisting && existingKeys.has(recId)) {
+        skippedExistingCount += 1;
+        continue;
+      }
+      candidateRecords.push({
+        ...rawRec,
+        id: recId,
+        schoolYear: normYear,
+        updatedAt: rawRec.updatedAt || new Date().toISOString()
+      });
+    }
+
+    if (candidateRecords.length === 0) {
+      return {
+        restoredToIdbCount: 0,
+        writtenToFirestoreCount: 0,
+        skippedExistingCount,
+        mergedRecords: existingRecords
+      };
+    }
+
+    // Check if candidate records are summary-only (e.g. from Monthly Word export where lesson breakdowns are 0)
+    const normalizedCandidates = candidateRecords.map(rec => {
+      const hasBreakdown =
+        (rec.goodLessons || 0) +
+          (rec.fairLessons || 0) +
+          (rec.avgLessons || 0) +
+          (rec.weakLessons || 0) +
+          (rec.goodDays || 0) +
+          (rec.goodWeeks || 0) +
+          (rec.goodMarks || 0) +
+          (rec.badMarks || 0) +
+          (rec.disorderlyStudents || 0) +
+          (rec.movementBonusPoints || 0) >
+        0;
+      if (hasBreakdown) {
+        return computeEmulationRecord(rec, config, editor, { classificationConfig });
+      }
+      // Preserve explicit summary totalScore cleanly
+      const score = Number(rec.totalScore) || 0;
+      return {
+        ...rec,
+        id: buildEmulationRecordId(normYear, Number(rec.weekNumber), rec.classId),
+        schoolYear: normYear,
+        weekNumber: Number(rec.weekNumber) || 1,
+        monthNumber: rec.monthNumber || getMonthForSchoolWeek(Number(rec.weekNumber) || 1, normYear),
+        classification: classifyAcademicScore(score, classificationConfig),
+        updatedAt: new Date().toISOString(),
+        ...(editor?.username || editor?.email ? { updatedBy: editor.username || editor.email } : {}),
+        ...(editor?.fullName ? { updatedByName: editor.fullName } : {})
+      };
+    });
+
+    // Step 1: Always mirror into IndexedDB safely
+    const mergedIdb = await mergeRecordsIntoIdb(normYear, normalizedCandidates);
+    invalidateFirestoreCache(`academic:records:${normYear}:w0`);
+    normalizedCandidates.forEach(r => invalidateFirestoreCache(`academic:records:${normYear}:w${r.weekNumber}`));
+
+    // Step 2: Attempt Firestore batch commit
+    try {
+      assertBrowserOnline();
+      let writtenCount = 0;
+      for (let i = 0; i < normalizedCandidates.length; i += FIRESTORE_BATCH_LIMIT) {
+        const chunk = normalizedCandidates.slice(i, i + FIRESTORE_BATCH_LIMIT);
+        const batch = writeBatch(db);
+        for (const item of chunk) {
+          batch.set(doc(db, COLLECTIONS.RECORDS, item.id), stripUndefinedFields(item), { merge: true });
+        }
+        await withStrictTimeout(
+          batch.commit(),
+          FIRESTORE_WRITE_TIMEOUT_MS,
+          'Hết thời gian chờ đồng bộ dữ liệu khôi phục lên Firestore.'
+        );
+        const verifyItem = chunk[chunk.length - 1];
+        await confirmDocumentOnServer(COLLECTIONS.RECORDS, verifyItem.id, verifyItem.updatedAt);
+        writtenCount += chunk.length;
+      }
+      reportFirestoreSuccess();
+      return {
+        restoredToIdbCount: normalizedCandidates.length,
+        writtenToFirestoreCount: writtenCount,
+        skippedExistingCount,
+        mergedRecords: mergedIdb
+      };
+    } catch (e) {
+      reportFirestoreError(e, `academic:importRecords:${normYear}`);
+      const errDetail = classifyAcademicFirestoreError(e);
+      if (saveLocalOnlyIfQuotaExceeded) {
+        return {
+          restoredToIdbCount: normalizedCandidates.length,
+          writtenToFirestoreCount: 0,
+          skippedExistingCount,
+          firestoreError: errDetail.message,
+          mergedRecords: mergedIdb
+        };
+      }
       throw e;
     }
   }
